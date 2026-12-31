@@ -23,3 +23,12 @@ The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What
   (8 the place, 4 the items, 1 both can be opened), +0x9C how far it is (0; 5, 6, 7 the items; 10, 11, 12 the gear).
 - A shader that is not in the list is made while playing, and what needs it is not drawn until then. The thread that makes
   them only began after a start with something to prepare: from the second start on, new things were never seen.
+- The map does not stop the game. In one-screen mode it does: a hook at 0x2BEEA8 (the lower screen's turn in the place) calls
+  what the game's own menus call as they come and go (see 0x43CFFC and 0x43CFA8). The gear and the items are still opened as a
+  player would, by touch and SELECT, once the game goes on: calling 0x43D78C alone changes the lower screen only.
+- The test console waited 11 to 20 ms a picture for the GPU, and nearly all of it is lit ground and scenery. What was made
+  lighter: only one light is ever used, so its programs have no loops for more; the coordinates of the light's tables are
+  worked out by vertex when there is no normal map; the alpha nobody looks at is not made; the upper screen is drawn straight
+  into what is shown when it fills it; depth is only stored if the picture is gone on with. The log has the GPU's time by
+  kind of picture ("gpu times").
+- `vita/moment.cpp`: L and R together write the picture and, if asked, the last draws. `tools/moment.py` reads them.

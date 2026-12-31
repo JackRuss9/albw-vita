@@ -1,30 +1,42 @@
-// All on one screen: what the buttons do then. START goes through the map, the gear and the items and back to the place;
-// the game's own pause menu is SELECT's. The game is asked as the player would (a touch, B, SELECT), and what is open is
-// read from its memory: *(0x7142C8) is the scene, +0x80 its lower screen, whose +0x176 is what it shows (8: the place, 4:
-// the items were or are the menu, 1: both may be opened) and +0x9C how far it is (0 the place, 5 to 7 the items come, are
-// there and go, 10 to 12 the gear). The first two are from ALBW-PC-Recomp's notes.
+// All on one screen: what the buttons do then. START opens the map, and closes whatever is open; L and R go from the map to the
+// gear, to the items and round again. The game is asked as the player would (a touch, B, SELECT), and what is open is read from
+// its memory: *(0x7142C8) is the scene, +0x80 its lower screen, whose +0x176 is what it shows (8: the place, 4: the items were
+// or are the menu, 1: both may be opened) and +0x9C how far it is (0 the place, 5 to 7 the items come, are there and go, 10 to 12
+// the gear). The first two are from ALBW-PC-Recomp's notes. The game does not stop for its map: here it does, with what its own
+// menus call as they come and go (see 0x43CFFC and 0x43CFA8).
 #include "ctr.h"
 #include "hud.h"
-volatile int gHudMode; bool gHudHold; extern u32 gPad; extern s16 gPadCX, gPadCY; extern bool gTouch; extern u16 gTouchX, gTouchY;
+volatile int gHudMode; bool gHudHold; extern u32 gPad; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern bool gTouch; extern u16 gTouchX, gTouchY;
 static u8* object(u32 a) { return a > 0x1000000 && !(a & 3) ? (u8*)(uintptr_t)a : nullptr; }
+static volatile bool gStop; static bool gStopped; enum { NOTHING, MAP, GEAR, ITEMS, CLOSE };
+static void stop(u32* r) { // the lower screen's turn while it shows the place
+    u8* ui = object(r[0]); if (!ui) return; typedef void (*F1)(u32); typedef void (*F2)(u32, u32);
+    if (gStop == gStopped) return; gStopped = gStop;
+    if (gStopped) { ((F1)place(0x4EC738))(*(u32*)place(0x711F50)); ((F2)place(0x14AE1C))(*(u32*)place(0x712468), 1); *(u32*)(ui + 0x18) |= 0x40; ui[0x70] = 3; } else ((F1)place(0x43CFA8))(r[0]);
+}
+void oneHooks() { gHooks.push_back({0x2BEEA8, stop, true}); }
 void oneScreen(bool on, bool dim, u32 ms) { // each 60th of a second, with gPad as the player has it
-    enum { NOTHING, GEAR, ITEMS, CLOSE }; static int goal; static bool map; static u32 last, end, since, tap, chosen; static u8* wasUi; const u32 down = gPad & ~last, up = last & ~gPad; last = gPad;
-    if (!on) { gHudMode = HUD_OTHER; gHudHold = map = false; goal = NOTHING; return; }
-    u8* scene = object(*(u32*)place(0x7142C8)); u8* ui = scene ? object(*(u32*)(scene + 0x80)) : nullptr; if (!ui || ui != wasUi) { wasUi = ui; map = false; goal = NOTHING; } if (!ui) { gHudMode = HUD_OTHER; gHudHold = false; return; }
-    const u8 mode = ui[0x176], step = ui[0x9C]; const bool field = mode & 8, items = !field && mode & 4, message = scene[0x5B8] == 1; if (message) { map = false; if (field) goal = NOTHING; }
-    if (!message && !(field && dim)) { // (while something is told START skips it, and goes on from the pause)
-        if (gPad & 8) gPad &= ~8u;
-        if (down & 8) { if (!field) goal = items ? CLOSE : ITEMS; else if (!map) map = true; else map = false, goal = GEAR; end = ms + 2500; since = 0; tap = 0; }
-        if (field) { if (gPad & 4) { gPad &= ~4u; if (gPadCX || gPadCY) chosen = 0; else if (down & 4) chosen = 1; } if (up & 4 && chosen) { chosen = 0; since = ms + 120; goal = NOTHING; map = false; tap = 9; } }
-        if (map && down & 2) { map = false; } if (map) gPad &= ~2u;
+    static int goal; static bool map, eat; static u32 last, end, since, pulse, chosen; static u8* wasUi; const u32 down = gPad & ~last, up = last & ~gPad; last = gPad;
+    u8* scene = object(*(u32*)place(0x7142C8)); u8* ui = scene ? object(*(u32*)(scene + 0x80)) : nullptr; if (ui != wasUi) { wasUi = ui; map = gStopped = gStop = false; goal = NOTHING; }
+    if (!on || !ui) { gHudMode = HUD_OTHER; gHudHold = map = gStop = false; goal = NOTHING; return; }
+    const u8 mode = ui[0x176], step = ui[0x9C]; const bool field = mode & 8, items = !field && mode & 4, message = scene[0x5B8] == 1; if (message && !gStopped) { map = false; if (field) goal = NOTHING; }
+    auto go = [&](int g) { goal = g; end = ms + 2500; since = 0; };
+    if (!message && !(field && dim && !map)) { // (while something is told START skips it, and goes on from the pause)
+        const int at = !field ? items ? ITEMS : GEAR : map ? MAP : NOTHING, by = down & 0x100 ? 1 : down & 0x200 ? 2 : 0; if (gPad & 8) eat = true;
+        if (at && !goal) { if (down & 8 || (at == MAP && down & 2)) { if (at == MAP) map = false; else go(CLOSE); eat = true; } else if (by) { go((at - 1 + by) % 3 + 1); if (goal != MAP && at == MAP) map = false; } }
+        else if (!at && !goal && down & 8 && step == 0) map = true;
+        if (at || goal) gPad &= ~0x300u; if (map) { gPad &= ~3u; gPadX = gPadY = 0; }
+        if (field) { if (gPad & 4) { gPad &= ~4u; if (gPadCX || gPadCY) chosen = 0; else if (down & 4) chosen = 1; } if (up & 4 && chosen) { chosen = 0; if (!map && !goal) pulse = ms + 120; } } // (the game's own pause)
     }
-    if (tap == 9) { if (ms < since) gPad |= 8; else tap = 0; }
+    if (!(last & 10)) eat = false; if (eat) gPad &= ~10u;
+    if (pulse) { if ((s32)(pulse - ms) > 0) gPad |= 8; else pulse = 0; }
     static bool wasField; if (field != wasField) { wasField = field; since = 0; }
     if (goal) {
-        if (ms > end || (goal == GEAR && !field) || (goal == ITEMS && items) || (goal == CLOSE && field)) goal = NOTHING;
-        else if (goal == GEAR || (goal == ITEMS && field)) { if (step == 0) { if (!since || ms > since + 700) since = ms; const u32 t = ms - since; if (goal == ITEMS) { if (t % 100 < 50) gPad |= 4; } /* (it does not listen yet in the first moments) */ else if (t < 60) { gTouch = true; gTouchX = 80; gTouchY = 226; } } }
-        else if (step == 11 || step == 6) { if (!since || ms > since + 500) since = ms; if (ms - since < 60) gPad |= 2; if (ms - since > 60 && goal == ITEMS) since = 0; }
+        if (ms > end || (goal == GEAR && !field && !items) || (goal == ITEMS && items) || (goal == CLOSE && field)) goal = NOTHING; else if (goal == MAP && field && step == 0) { goal = NOTHING; map = true; }
+        else if (field) { if (step == 0 && !gStopped) { if (!since || ms > since + 700) since = ms; const u32 t = ms - since; if (goal == ITEMS) { if (t % 100 < 50) gPad |= 4; } else if (t % 150 < 70) { gTouch = true; gTouchX = 80; gTouchY = 226; } } } // (it does not listen yet in the first moments)
+        else if (step == 11 || step == 6) { if (!since || ms > since + 500) since = ms; if (ms - since < 60) gPad |= 2; }
         else since = 0;
     }
-    gHudHold = field && goal; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
+    if (!field) gStopped = false; // (the menu does it then)
+    gStop = map; gHudHold = field && goal; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
 }

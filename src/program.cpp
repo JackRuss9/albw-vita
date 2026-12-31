@@ -97,10 +97,12 @@ bool programLoad(const char* rom) {
     u32* eye = (u32*)place(0x32321C); if (*eye == 0xE594011C) *eye = branch(14, eye, eye + 13); // the upper screen for the right eye is not drawn
     extern int gLowerHalf; u32* half = (u32*)place(0x3228FC); if (gLowerHalf && half[0] == 0xE5D60088 && half[2] == 0x15D6008B) half[0] = 0xE3A00001, half[2] = 0xE1A00000; // the lower screen in every other picture: the program's own way, which it has only for some of its parts
     gStubNext = stub;
-    { void kernelHooks(); kernelHooks(); }
+    { void kernelHooks(); kernelHooks(); void oneHooks(); oneHooks(); }
     for (size_t i = 0; i < gHooks.size(); i++) { // our own at the beginning of one of the program's functions
         u32* at = (u32*)place(gHooks[i].at); u32 w = *at; u32* s = gStubNext;
         if ((w & 0x0F000000) == 0x0A000000 || (w & 0x0F000000) == 0x0B000000 || (w & 0x000F0000) == 0x000F0000) { printf("no hook at %06x: %08x\n", gHooks[i].at, w); continue; }
+        if (gHooks[i].there) { // push {r0-r3, r12, lr}; vpush {d0-d7}; add r0, sp, #64; ldr r12, [pc, #20]; blx r12; vpop; pop; what was there; back
+            *at = branch(14, at, s); s[0] = 0xE92D500F; s[1] = 0xED2D0B10; s[2] = 0xE28D0040; s[3] = 0xE59FC010; s[4] = 0xE12FFF3C; s[5] = 0xECBD0B10; s[6] = 0xE8BD500F; s[7] = w; s[8] = branch(14, s + 8, at + 1); s[9] = (u32)(uintptr_t)gHooks[i].run; gStubNext += 10; continue; }
         *at = branch(14, at, s); s[0] = 0xE92D5000; s[1] = 0xE300C000 | (0x100 + i); s[2] = 0xE59FE00C; s[3] = 0xE12FFF3E; s[4] = 0xE8BD5000; s[5] = w; s[6] = branch(14, s + 6, at + 1); s[7] = (u32)(uintptr_t)&ctrSvcEntry; gStubNext += 8;
     }
     hostClear(gProgram.at, gProgram.size); hostClear(gStubs, 0x8000);

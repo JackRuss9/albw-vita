@@ -123,8 +123,12 @@ void renderProgramWords(const u32* code, u32 words, const u32* swizzle, u32 swiz
     Known* k = new Known(); k->words = words; k->swizzles = swizzles; memcpy(k->s.code, code, words * 4); memcpy(k->s.swizzle, swizzle, swizzles * 4); k->id = (u32)hash(k->s.swizzle, swizzles * 4, hash(k->s.code, words * 4, 7)) | 1;
     for (Known* o : gKnown) if (o->id == k->id) { delete k; return; } gKnown.push_back(k);
 }
-u32 lightOfVertex(u32 k) { if (!(k & 1)) return 0; return 0x11 | ((k & 0xF00000) || (k >> 1 & 7) > 1 ? 0x100006 : 2) | (k & 0x20) | (k & 0x20 ? k & 0x800 : k & 0x20000000); } // (two lights, or four with a reach)
-u32 lightOfFragment(u32 k) { if (!(k & 1)) return 0; const bool each = (k & 0x810) == 0x10 || k & 0x2000000; const u32 n = k & 0x20 ? 2 : !each ? 0 : (k >> 1 & 7) < 2 ? 2 : 6; return (k & 0x3F000FF1) | n; }
+// Which programs: few of them, as each takes seconds to make. One light, two or four; whether they have a reach. With up to two and
+// no normal map (0x20) the vertices know where each table is looked at; 0x40 without a map: more, and the colours find it out
+static u32 lightCount(u32 k) { const u32 n = k >> 1 & 7; return n > 1 ? 6 : n << 1; }
+static u32 lightMany(u32 k) { return !(k & 0x20) && ((k >> 1 & 7) > 1 || ((k >> 1 & 7) && k & 0x2000000)) ? 0x40 : 0; }
+u32 lightOfVertex(u32 k) { if (!(k & 1)) return 0; const u32 n = lightCount(k), many = lightMany(k); return 0x11 | n | (k & 0xF00000 || n == 6 ? 0x100000 : 0) | (k & 0x20) | many | (k & 0x20 ? k & 0x800 : many ? k & 0x20000000 : k & 0x3A000D00); }
+u32 lightOfFragment(u32 k) { if (!(k & 1)) return 0; const bool each = (k & 0x810) == 0x10 || k & 0x2000000; return (k & 0x3F000FF1) | lightMany(k) | (k & 0x20 || each ? lightCount(k) : 0); }
 void vertexKey(Recipe& q) {
     if (!q.code) { // the one that the GPU has: what is behind its end may be from another
         PicaShader& s = gPica.vs; static u32 id; static const PicaShader* code = &gPica.vs; if (s.dirty || !id) { s.dirty = false; id = 0; for (Known* k : gKnown) if (!memcmp(s.code, k->s.code, k->words * 4) && !memcmp(s.swizzle, k->s.swizzle, k->swizzles * 4)) { id = k->id; code = &k->s; break; }
@@ -256,12 +260,13 @@ void rDraw(bool indexed) {
     }
     // few kinds of programs: they take seconds to make. What can be a number is one
     if ((kind & 0x830) == 0x810) { for (int i = 1; i < 4; i++) for (int k = 0; k < 3; k++) d.tev[8][k] += d.tev[8 + i][k]; } // (all of them look at the same place of the table)
-    if (d.lights) { const bool all = lightOfVertex(kind) & 0x100000; if (all && !d.reaches) memset(d.reach, 0, sizeof d.reach); d.lights = all ? 4 : 2; d.reaches = all ? 16 : 0; }
+    if (d.lights) { const u32 v = lightOfVertex(kind); const bool all = v & 0x100000; if (all && !d.reaches) memset(d.reach, 0, sizeof d.reach); d.lights = (v >> 1 & 7) + 1; d.reaches = all ? 16 : 0; }
     gVertex.r[LIGHT] = lightOfVertex(kind) | (d.blend && !d.target && d.off < 0 && d.depthTest != 1 ? 0x40000000 : 0); /* (sparks and the like come close to the eye: see shader.cpp) */ gFragment.r[LIGHT] = lightOfFragment(kind);
     // which programs
     gVertex.attributes = d.attributes; memcpy(gVertex.attribute, d.attribute, sizeof d.attribute); for (u16 i : kVs) if (i != LIGHT) gVertex.r[i] = r[i]; vertexKey(gVertex); d.vsKey = gVertex.key;
     for (u16 i : kFs) if (i != LIGHT) gFragment.r[i] = r[i];
     if (tint) { for (int i = 0; i < 6; i++) { gFragment.r[at[i]] = i ? 0xF000F : 0xE000E; gFragment.r[at[i] + 1] = gFragment.r[at[i] + 2] = gFragment.r[at[i] + 4] = 0; } gFragment.r[0xE0] = 0; memcpy(d.tev[0], d.blendColor, 16); d.blendFunc = (bf & 0xFF00FFFF) | 0x200000; for (auto& s : d.sampler) s.texture = -1; d.fogTexture = -1; }
+    { const u32 b = d.blendFunc; bool looks = r[0x104] & 1; if (d.blend) for (int i = 16; i < 32; i += 4) { const u32 k = b >> i & 15; if (k == 6 || k == 7 || k == 14) looks = true; } if (!looks && !constant && !tint) constant = 0x800; } // (the alpha: is there anybody who looks at it?)
     gFragment.flags = (d.sampler[0].texture >= 0) | (d.sampler[1].texture >= 0) << 1 | (d.sampler[2].texture >= 0) << 2 | (r[0x80] & 0x2000) | (d.fogTexture >= 0) << 3 | constant | clip; fragmentKey(gFragment); d.fsKey = gFragment.key;
     devDraw(d);
 }

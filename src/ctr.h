@@ -24,7 +24,7 @@ u32 toPhysical(const void* p);
 bool programLoad(const char* rom);
 extern u32 gEntry, gStackSize; extern u64 gRomfs, gRomfsSize; extern const char* gRom;
 
-struct Hook { u32 at; void (*run)(u32* r); }; // r0-r7, r12 of the program
+struct Hook { u32 at; void (*run)(u32* r); bool there = false; }; // r0-r7, r12 of the program. there: on the program's own thread and stack, where its functions can be called (r0-r3 then)
 extern std::vector<Hook> gHooks;         // to be filled before programLoad
 u8* place(u32 address);                  // where an address of the program's own is here
 

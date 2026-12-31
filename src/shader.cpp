@@ -99,14 +99,22 @@ std::string vertexText(const PicaShader& p, const u32* r, const Attribute* at, i
     if (lit & 1) {
         s += "float4 qn = float4(" + g(4, "0.0") + ", " + g(5, "0.0") + ", " + g(6, "0.0") + ", " + g(7, "1.0") + "); qn = qn * (1.0 / sqrt(max(dot(qn, qn), 0.000001)));\nfloat3 eye = float3(" + g(18, "0.0") + ", " + g(19, "0.0") + ", " + g(20, "1.0") + ");\n";
         s += "float3 N = float3(2.0 * (qn.x * qn.z + qn.y * qn.w), 2.0 * (qn.y * qn.z - qn.x * qn.w), 1.0 - 2.0 * (qn.x * qn.x + qn.y * qn.y));\nfloat3 V = eye * (1.0 / sqrt(max(dot(eye, eye), 0.000001)));\nfloat3 prim = light[0].xyz, L, H; float far; float4 nh = float4(0.0, 0.0, 0.0, 0.0);\n";
+        const bool quick = !(lit & 0x60); if (quick) s += "float ln = 0.0;\n"; // (see lightOfVertex)
         for (u32 i = 0; i <= (lit >> 1 & 7); i++) {
             put(s, "L = light[%u].xyz + eye * light[%u].x; far = sqrt(max(dot(L, L), 0.000001)); L = L * (1.0 / far);\n", 1 + 3 * i, 3 + 3 * i);
             if (lit & 0x100000) put(s, "far = clamp(far * light[%u].w + light[%u].w, 0.0, 1.0) * 14.999; a0x = int(floor(far)); far = far - floor(far); L = L * (1.0 + light[%u].z * (reach[a0x].%c * (1.0 - far) + reach[a0x + 1].%c * far - 1.0));\n", 1 + 3 * i, 2 + 3 * i, 3 + 3 * i, "xyzw"[i], "xyzw"[i]);
+            if (quick && !i) s += "ln = dot(N, L);\n";
             if ((lit & 0x20) && i < 2) put(s, "float3 T%u = L + 2.0 * cross(-qn.xyz, cross(-qn.xyz, L) + qn.w * L);\n", i);
             put(s, "far = dot(N, L); prim += light[%u].xyz * max(far, far * light[%u].y);\n", 2 + 3 * i, 3 + 3 * i);
             if ((lit & 0x820) == 0x820) put(s, "nh.%c = dot(N, V);\n", "xyzw"[i]); else if (lit & 0x10) put(s, "H = L + V; nh.%c = dot(N, H) * (1.0 / sqrt(max(dot(H, H), 0.000001)));\n", "xyzw"[i]);
         }
-        if ((lit & 0x20000020) == 0x20000000) s += "nh.w = dot(N, L);\n";
+        if (!quick && (lit & 0x20000020) == 0x20000000) s += "nh.w = dot(N, L);\n";
+        if (quick) { // where the tables are looked at, ready for them: the GPU reads ahead then
+            auto at = [&](const char* x, bool both) { char b[96]; snprintf(b, sizeof b, both ? "%s * 0.49805447 + 0.5" : "abs(%s) * 0.99610895 + 0.00194553", x); return std::string(b); };
+            s += "float nv = dot(N, V);\nO_PRIM = float4(min(prim, float3(1.0, 1.0, 1.0)), 1.0);\n";
+            s += "O_NH = float4(" + at(lit & 0x800 ? "nv" : "nh.x", lit & 0x100) + ", 0.5, " + at(lit & 0x20000000 ? "ln" : lit & 0x10000000 ? "nh.x" : "nv", lit & 0x8000000) + ", 0.5);\n";
+            s += "O_LU = float4(" + at(lit & 0x2000000 ? "nh.x" : "nv", lit & 0x400) + ", 0.5, " + at("nh.y", lit & 0x100) + ", 0.5);\n";
+        } else s += "O_LU = float4(0.0, 0.0, 0.0, 0.0);\n"; if (quick) ; else
         if (lit & 0x20) { s += "O_PRIM = float4(T0, nh.x);\n"; s += lit >> 1 & 7 ? "O_NH = float4(T1, nh.y);\n" : "O_NH = float4(0.0, 0.0, 0.0, 0.0);\n"; } else s += "O_PRIM = float4(min(prim, float3(1.0, 1.0, 1.0)), dot(N, V));\nO_NH = nh;\n";
     }
     if (lit & 0x40000000) s += "NEAR_CUT(dz)\n"; // (what is before the near plane is cut away: GXM does not)
@@ -129,13 +137,14 @@ std::string fragmentText(const u32* r, u32 flags) {
     else {
         const u32 n = (lit >> 1 & 7) + 1; const bool map = lit & 0x20;
         if (!map) s += "low4 prim = low4(I_PRIM.xyz, 1.0);\n";
-        else { put(s, "low3 bump = t%u.xyz * 2.0 - 1.0; low3 lights = tev[13].xyz + tev[14].xyz * max(dot(bump, I_PRIM.xyz), 0.0);\n", (lit >> 6 & 3) % 3); if (n > 1) s += "lights += tev[15].xyz * max(dot(bump, I_NH.xyz), 0.0);\n"; s += "low4 prim = low4(clamp(lights, 0.0, 1.0), 1.0);\n"; }
-        auto look = [&](const char* t, const char* x, bool both) { char b[200]; snprintf(b, sizeof b, both ? "TEXTURE(%s, float2((clamp(%s * 0.5 + 0.5, 0.0, 1.0) * 256.0 + 0.5) / 257.0, 0.5)).x" : "TEXTURE(%s, float2((min(abs(%s), 1.0) * 256.0 + 0.5) / 257.0, 0.5)).x", t, x); return std::string(b); };
-        s += "low3 glow = tev[12].xyz;\n"; if ((lit & 0x2000200) == 0x200) s += "glow *= " + look("rims", "I_PRIM.w", lit & 0x400) + ";\n";
+        else { put(s, "low3 bump = t%u.xyz * 2.0 - 1.0; low3 lights = tev[13].xyz + tev[14].xyz * max(dot(bump, I_PRIM.xyz), 0.0);\n", (lit >> 6 & 3) % 3); if (n > 1) s += "lights += tev[15].xyz * max(dot(bump, I_NH.xyz), 0.0);\n"; s += "low4 prim = low4(min(lights, 1.0), 1.0);\n"; }
+        const bool quick = !(lit & 0x60);
+        auto look = [&](const char* t, const char* x, bool both) { char b[200]; snprintf(b, sizeof b, both ? "TEXTURE(%s, float2(%s * 0.49805447 + 0.5, 0.5)).x" : "TEXTURE(%s, float2(abs(%s) * 0.99610895 + 0.00194553, 0.5)).x", t, x); return std::string(b); }; // (257 places, and the ends go on)
+        s += "low3 glow = tev[12].xyz;\n"; if ((lit & 0x2000200) == 0x200) s += "glow *= " + (quick ? "TEXTURE(rims, I_LU.xy).x" : look("rims", "I_PRIM.w", lit & 0x400)) + ";\n";
         for (u32 i = 0; i < n; i++) { char w[16]; if (map) { if (i > 1) break; snprintf(w, sizeof w, i ? "I_NH.w" : "I_PRIM.w"); } else snprintf(w, sizeof w, "I_NH.%c", "xyzw"[i]);
-            if (lit & 0x10 && (map || !(lit & 0x800) || !i)) { put(s, "glow += tev[%u].xyz * ", 8 + i); s += look("shines", !map && lit & 0x800 ? "I_PRIM.w" : w, lit & 0x100) + ";\n"; }
-            if (lit & 0x2000000) { put(s, "glow += tev[%u].xyz * ", 16 + i); s += look("rims", w, lit & 0x400) + ";\n"; } }
-        s += "low4 shine = low4(clamp(glow, 0.0, 1.0), 1.0);\n"; if (lit & 0x5000000) { s += "low edge = " + look("edges", lit & 0x20000000 ? map ? n > 1 ? "dot(bump, I_NH.xyz)" : "dot(bump, I_PRIM.xyz)" : "I_NH.w" : lit & 0x10000000 ? "I_NH.x" : "I_PRIM.w", lit & 0x8000000) + ";\n"; if (lit & 0x1000000) s += "prim.w = edge;\n"; if (lit & 0x4000000) s += "shine.w = edge;\n"; }
+            if (lit & 0x10 && (map || !(lit & 0x800) || !i)) { put(s, "glow += tev[%u].xyz * ", 8 + i); s += (quick ? std::string(i ? "TEXTURE(shines, I_LU.zw).x" : "TEXTURE(shines, I_NH.xy).x") : look("shines", !map && lit & 0x800 ? "I_PRIM.w" : w, lit & 0x100)) + ";\n"; }
+            if (lit & 0x2000000) { put(s, "glow += tev[%u].xyz * ", 16 + i); s += (quick ? std::string("TEXTURE(rims, I_LU.xy).x") : look("rims", w, lit & 0x400)) + ";\n"; } }
+        s += "low4 shine = low4(min(glow, 1.0), 1.0);\n"; if (lit & 0x5000000) { s += "low edge = " + (quick ? "TEXTURE(edges, I_NH.zw).x" : look("edges", lit & 0x20000000 ? map ? "dot(bump, I_PRIM.xyz)" : "I_NH.w" : lit & 0x10000000 ? "I_NH.x" : "I_PRIM.w", lit & 0x8000000)) + ";\n"; if (lit & 0x1000000) s += "prim.w = edge;\n"; if (lit & 0x4000000) s += "shine.w = edge;\n"; }
     }
     for (int i = 0; i < 6; i++) {
         const u32* e = r + at[i]; bool pass = (e[0] & 0xF000F) == 0xF000F && !(e[1] & 0x700F) && !(e[2] & 0xF000F) && !(e[4] & 0x30003);
@@ -148,9 +157,10 @@ std::string fragmentText(const u32* r, u32 flags) {
             if (cc != 7) for (int k = 0; k < needs[ca]; k++) { put(s, "%c = ", "xyw"[k]); put(s, aop[e[1] >> (12 + 4 * k) & 7], one(s, e[0] >> (16 + 4 * k) & 15, i)); s += ";\n"; }
             static const char* cf[10] = {"A", "A * B", "A + B", "A + B - 0.5", "A * C + B * (1.0 - C)", "A - B", "FULL3(4.0 * dot(A - 0.5, B - 0.5))", "FULL3(4.0 * dot(A - 0.5, B - 0.5))", "A * B + C", "min(A + B, 1.0) * C"};
             static const char* af[10] = {"x", "x * y", "x + y", "x + y - 0.5", "x * w + y * (1.0 - w)", "x - y", "x", "x", "x * y + w", "min(x + y, 1.0) * w"};
-            put(s, "R = clamp(%s, 0.0, 1.0);\n", cf[cc < 10 ? cc : 0]);
-            if (cc == 7) s += "q = R.x;\n"; else put(s, "q = clamp(%s, 0.0, 1.0);\n", af[ca < 10 ? ca : 0]);
-            u32 sc = e[4] & 3, sa = e[4] >> 16 & 3; if (sc) put(s, "R = clamp(R * %d.0, 0.0, 1.0);\n", 1 << sc); if (sa) put(s, "q = clamp(q * %d.0, 0.0, 1.0);\n", 1 << sa);
+            // what comes is between 0 and 1: 0 it stays there, 1 it may be more, 2 less, 3 both
+            static const int goes[10] = {0, 0, 1, 3, 0, 2, 3, 3, 1, 0}; const u32 sc = e[4] & 3, sa = e[4] >> 16 & 3;
+            auto hold = [&](const char* to, const char* x, u32 scale, int out) { char v[96]; if (scale) { snprintf(v, sizeof v, "(%s) * %d.0", x, 1 << scale); out |= 1; } else snprintf(v, sizeof v, "%s", x); put(s, out == 0 ? "%s = %s;\n" : out == 1 ? "%s = min(%s, 1.0);\n" : out == 2 ? "%s = max(%s, 0.0);\n" : "%s = clamp(%s, 0.0, 1.0);\n", to, v); };
+            hold("R", cf[cc < 10 ? cc : 0], sc, goes[cc < 10 ? cc : 0]); if (cc == 7) s += "q = R.x;\n"; else hold("q", af[ca < 10 ? ca : 0], sa, ca == 6 || ca == 7 ? 0 : goes[ca < 10 ? ca : 0]);
             s += "last = low4(R, q);\n";
         }
         s += "buf = next;\n";
@@ -158,7 +168,7 @@ std::string fragmentText(const u32* r, u32 flags) {
     }
     if (r[0x104] & 1) { static const char* f[8] = {"true", 0, "last.w != alpha.x", "last.w == alpha.x", "last.w >= alpha.x", "last.w > alpha.x", "last.w <= alpha.x", "last.w < alpha.x"}; const char* k = f[r[0x104] >> 4 & 7]; if (k) put(s, "if (%s) discard;\n", k); }
     if (flags & 8) s += "{ float z = clamp(I_TC2Z.z / I_TC2Z.w, 0.0, 1.0); float k = clamp(TEXTURE(fogs, float2((z * 128.0 + 0.5) / 129.0, 0.5)).x, 0.0, 1.0); last.xyz = tev[7].xyz * (1.0 - k) + last.xyz * k; }\n";
-    if (flags & 0x200) s += "last.w = alpha.y;\n";
+    if (flags & 0x200) s += "last.w = alpha.y;\n"; else if (flags & 0x800) s += "last.w = 1.0;\n"; // (nobody looks at it)
     s += "O_FRAGMENT = last;\nFRAGMENT_END\n";
     return s;
 }

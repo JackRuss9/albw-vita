@@ -13,5 +13,5 @@ bool hudTouch(float x, float y, u16* tx, u16* ty); // a finger on the picture: w
 bool hudBox(const Draw& d, u32 i, float* b); // the rectangle that these six corners make
 enum { HUD_OTHER, HUD_PLAY, HUD_MENU, HUD_MAP }; int hudState();
 extern volatile bool gHudDim;             // the lower screen is dark: the game tells something, or its own pause is there
-void oneScreen(bool on, bool dim, u32 ms); // the buttons (one.cpp)
+void oneScreen(bool on, bool dim, u32 ms); void oneHooks(); // the buttons (one.cpp)
 extern volatile int gHudMode;            // one of them, by the program's memory: the platform sets it
