@@ -46,6 +46,7 @@ static void* ring(u32 n, u32 align = 16) { gRingAt = (gRingAt + align - 1) & ~(a
 
 static void black(u32* p, int x, int y, int w, int h) { if (w > 0) for (int j = y; j < y + h; j++) memset(p + j * 960 + x, 0, w * 4); }
 static void showCallback(const void* d) {
+    { static u32 last; const u32 v = sceDisplayGetVcount(), n = v - last; last = v; gGpu.pace[n < 1 ? 0 : n > 4 ? 3 : n - 1]++; } // (how many of the screen's 60ths the last one stayed)
     u32* px = (u32*)*(void* const*)d; if (menuLower() == 3) ; else if (menuLower() == 1) black(px, 725, 141, 235, 403); else if (!menuWide()) { black(px, 0, 0, 27, 544); black(px, 933, 0, 27, menuLower() == 0 ? 352 : 544); } // (what the two screens leave)
     menuDraw(*(void* const*)d);
     SceDisplayFrameBuf f; memset(&f, 0, sizeof f); f.size = sizeof f; f.base = *(void* const*)d; f.pitch = 960; f.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8; f.width = 960; f.height = 544;
@@ -280,6 +281,30 @@ static void keptOld() { // (once each frame)
     const u32 age = gKeptBytes > kKept / 4 * 3 ? 8 : 200; for (auto i = gKept.begin(); i != gKept.end();) { if (i->second.frame + age < gFrameNo) { if (i->second.vb) keptDrop(i->second); i = gKept.erase(i); } else { i->second.changes /= 2; ++i; } }
 }
 static u64 mix(u64 h, u32 v) { h = (h ^ v) * 0x9E3779B97F4A7C15ull; return h ^ h >> 29; }
+struct Once { Draw d; float c[96][4], fixed[12][4]; SceGxmVertexProgram* vp; SceGxmFragmentProgram* fp; Program *V, *F; u8* vb; u16* ix; u32 n; }; static const u32 kOnce = 400; static Once* gOnce; static u32 gOnceN; static bool gNote; // (a picture's draws, for measuring: see measure)
+static void issue(const Draw& d, SceGxmVertexProgram* vp, SceGxmFragmentProgram* fp, Program& V, Program& F, u8* vb, u16* ix) {
+    float w = kW[d.target], h = kH[d.target]; // (the 3DS's screens are on their side)
+    float x0 = (1 - d.view[1] - d.view[3]) * w, y0 = (1 - d.view[0] - d.view[2]) * h, vw = d.view[3] * w, vh = d.view[2] * h;
+    if (d.off >= 0) { const OffT& o = gOffs[d.off]; w = o.w; h = o.h; x0 = d.view[0] * w; y0 = (1 - d.view[1] - d.view[3]) * h; vw = d.view[2] * w; vh = d.view[3] * h; }
+    sceGxmSetViewport(gCtx, x0 + vw / 2, vw / 2, y0 + vh / 2, -vh / 2, 0.5f, 0.5f);
+    sceGxmSetVertexProgram(gCtx, vp); sceGxmSetFragmentProgram(gCtx, fp);
+    sceGxmSetCullMode(gCtx, d.cull == 1 ? SCE_GXM_CULL_CCW : d.cull == 2 ? SCE_GXM_CULL_CW : SCE_GXM_CULL_NONE);
+    static const SceGxmDepthFunc kD[8] = {SCE_GXM_DEPTH_FUNC_NEVER, SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_EQUAL, SCE_GXM_DEPTH_FUNC_NOT_EQUAL, SCE_GXM_DEPTH_FUNC_LESS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_GREATER, SCE_GXM_DEPTH_FUNC_GREATER_EQUAL};
+    sceGxmSetFrontDepthFunc(gCtx, kD[d.depthTest]); sceGxmSetFrontDepthWriteEnable(gCtx, d.depthWrite ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
+    stencil(&d); void* u;
+    auto put = [&](const Program& q, int i, const float* x, u32 vecs) { const SceGxmProgramParameter* p = q.u[i]; if (!p) return; vecs = std::min<u32>(vecs, sceGxmProgramParameterGetArraySize(p)); if (q.at[i] >= 0) memcpy((float*)u + q.at[i], x, vecs * 16); else sceGxmSetUniformDataF(u, p, 0, vecs * 4, x); };
+    if (sceGxmReserveVertexDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(V, 0, d.c[0], 96); put(V, 1, d.fixed[0], 12); float z[4] = {d.depth[0], d.depth[1], d.off >= 0 ? 1.f : 0.f, d.off >= 0 ? 1.f : 0.f}; put(V, 2, z, 1); if (d.lights) put(V, 3, d.light[0], 13); if (d.reaches) put(V, 4, d.reach[0], 16); }
+    if (F.u[0] || F.u[1] || F.u[2]) if (sceGxmReserveFragmentDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(F, 0, d.tev[0], 20); float z[4] = {d.alphaRef, d.alphaOut, 0, 0}; put(F, 1, z, 1); if (d.clipped) { float k[4]; if (d.off < 0) { k[0] = (1 - d.clip[1] - d.clip[3]) * w; k[1] = (1 - d.clip[0] - d.clip[2]) * h; k[2] = (1 - d.clip[1]) * w; k[3] = (1 - d.clip[0]) * h; } else { k[0] = d.clip[0] * w; k[1] = (1 - d.clip[1] - d.clip[3]) * h; k[2] = (d.clip[0] + d.clip[2]) * w; k[3] = (1 - d.clip[1]) * h; } put(F, 2, k, 1); } }
+    static const SceGxmTextureAddrMode kA[8] = {SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_MIRROR, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_REPEAT};
+    for (int i = 0; i < 3; i++) if (d.sampler[i].texture >= 0) {
+        const Sampler& s = d.sampler[i]; Tex& x = gTex[s.texture]; if (!x.data) return; sceGxmTextureSetUAddrMode(&x.t, kA[s.wrapS]); sceGxmTextureSetVAddrMode(&x.t, kA[s.wrapT]);
+        sceGxmTextureSetMagFilter(&x.t, s.magLinear ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT); sceGxmTextureSetMinFilter(&x.t, s.minLinear ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT); if (s.mip) sceGxmTextureSetMipFilter(&x.t, SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
+        sceGxmSetFragmentTexture(gCtx, i, &x.t);
+    }
+    if (d.fogTexture >= 0) sceGxmSetFragmentTexture(gCtx, 3, &gTex[d.fogTexture].t); if (d.edgeTexture >= 0) sceGxmSetFragmentTexture(gCtx, 6, &gTex[d.edgeTexture].t); if (d.rimTexture >= 0) sceGxmSetFragmentTexture(gCtx, 5, &gTex[d.rimTexture].t); if (d.lightTexture >= 0) sceGxmSetFragmentTexture(gCtx, 4, &gTex[d.lightTexture].t);
+    sceGxmSetVertexStream(gCtx, 0, vb); static const SceGxmPrimitiveType kP[3] = {SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_PRIMITIVE_TRIANGLE_FAN};
+    int e = sceGxmDraw(gCtx, kP[d.prim], SCE_GXM_INDEX_FORMAT_U16, ix, d.count); if (e < 0) { static int said; if (said++ < 5) say("draw: %08x\n", e); }
+}
 void devDraw(const Draw& d) {
     if (d.off < 0 && gTransferred[d.target] && !gHudPutting) gpuPresent(); // (the next frame begins)
     if (d.off < 0 && d.target == 1 && menuLower() == 2) { gClear = false; return; } // nobody sees it
@@ -336,27 +361,9 @@ void devDraw(const Draw& d) {
     }
     momentDraw(d, stride, off, stays ? 0 : lo, n, mv, stays);
     gGpu.vertices += n; gGpu.draws++; const u64 t2 = sceKernelGetProcessTimeWide(); gGpu.vertexUs += (u32)(t2 - t1); struct Rest { u64 t; ~Rest() { gGpu.drawUs += (u32)(sceKernelGetProcessTimeWide() - t); } } rest = {t2};
-    if (d.off >= 0) { if (!beginOff(d.off)) return; } else beginScene(d.target); float w = kW[d.target], h = kH[d.target]; // (the 3DS's screens are on their side)
-    float x0 = (1 - d.view[1] - d.view[3]) * w, y0 = (1 - d.view[0] - d.view[2]) * h, vw = d.view[3] * w, vh = d.view[2] * h;
-    if (d.off >= 0) { const OffT& o = gOffs[d.off]; w = o.w; h = o.h; x0 = d.view[0] * w; y0 = (1 - d.view[1] - d.view[3]) * h; vw = d.view[2] * w; vh = d.view[3] * h; }
-    sceGxmSetViewport(gCtx, x0 + vw / 2, vw / 2, y0 + vh / 2, -vh / 2, 0.5f, 0.5f);
-    sceGxmSetVertexProgram(gCtx, vp); sceGxmSetFragmentProgram(gCtx, fp);
-    sceGxmSetCullMode(gCtx, d.cull == 1 ? SCE_GXM_CULL_CCW : d.cull == 2 ? SCE_GXM_CULL_CW : SCE_GXM_CULL_NONE);
-    static const SceGxmDepthFunc kD[8] = {SCE_GXM_DEPTH_FUNC_NEVER, SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_FUNC_EQUAL, SCE_GXM_DEPTH_FUNC_NOT_EQUAL, SCE_GXM_DEPTH_FUNC_LESS, SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_FUNC_GREATER, SCE_GXM_DEPTH_FUNC_GREATER_EQUAL};
-    sceGxmSetFrontDepthFunc(gCtx, kD[d.depthTest]); sceGxmSetFrontDepthWriteEnable(gCtx, d.depthWrite ? SCE_GXM_DEPTH_WRITE_ENABLED : SCE_GXM_DEPTH_WRITE_DISABLED);
-    stencil(&d); void* u; Program &V = v->second, &F = f->second;
-    auto put = [&](const Program& q, int i, const float* x, u32 vecs) { const SceGxmProgramParameter* p = q.u[i]; if (!p) return; vecs = std::min<u32>(vecs, sceGxmProgramParameterGetArraySize(p)); if (q.at[i] >= 0) memcpy((float*)u + q.at[i], x, vecs * 16); else sceGxmSetUniformDataF(u, p, 0, vecs * 4, x); };
-    if (sceGxmReserveVertexDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(V, 0, d.c[0], 96); put(V, 1, d.fixed[0], 12); float z[4] = {d.depth[0], d.depth[1], d.off >= 0 ? 1.f : 0.f, d.off >= 0 ? 1.f : 0.f}; put(V, 2, z, 1); if (d.lights) put(V, 3, d.light[0], 13); if (d.reaches) put(V, 4, d.reach[0], 16); }
-    if (F.u[0] || F.u[1] || F.u[2]) if (sceGxmReserveFragmentDefaultUniformBuffer(gCtx, &u) == 0 && u) { put(F, 0, d.tev[0], 20); float z[4] = {d.alphaRef, d.alphaOut, 0, 0}; put(F, 1, z, 1); if (d.clipped) { float k[4]; if (d.off < 0) { k[0] = (1 - d.clip[1] - d.clip[3]) * w; k[1] = (1 - d.clip[0] - d.clip[2]) * h; k[2] = (1 - d.clip[1]) * w; k[3] = (1 - d.clip[0]) * h; } else { k[0] = d.clip[0] * w; k[1] = (1 - d.clip[1] - d.clip[3]) * h; k[2] = (d.clip[0] + d.clip[2]) * w; k[3] = (1 - d.clip[1]) * h; } put(F, 2, k, 1); } }
-    static const SceGxmTextureAddrMode kA[8] = {SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_MIRROR, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_CLAMP, SCE_GXM_TEXTURE_ADDR_REPEAT, SCE_GXM_TEXTURE_ADDR_REPEAT};
-    for (int i = 0; i < 3; i++) if (d.sampler[i].texture >= 0) {
-        const Sampler& s = d.sampler[i]; Tex& x = gTex[s.texture]; if (!x.data) return; sceGxmTextureSetUAddrMode(&x.t, kA[s.wrapS]); sceGxmTextureSetVAddrMode(&x.t, kA[s.wrapT]);
-        sceGxmTextureSetMagFilter(&x.t, s.magLinear ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT); sceGxmTextureSetMinFilter(&x.t, s.minLinear ? SCE_GXM_TEXTURE_FILTER_LINEAR : SCE_GXM_TEXTURE_FILTER_POINT); if (s.mip) sceGxmTextureSetMipFilter(&x.t, SCE_GXM_TEXTURE_MIP_FILTER_ENABLED);
-        sceGxmSetFragmentTexture(gCtx, i, &x.t);
-    }
-    if (d.fogTexture >= 0) sceGxmSetFragmentTexture(gCtx, 3, &gTex[d.fogTexture].t); if (d.edgeTexture >= 0) sceGxmSetFragmentTexture(gCtx, 6, &gTex[d.edgeTexture].t); if (d.rimTexture >= 0) sceGxmSetFragmentTexture(gCtx, 5, &gTex[d.rimTexture].t); if (d.lightTexture >= 0) sceGxmSetFragmentTexture(gCtx, 4, &gTex[d.lightTexture].t);
-    sceGxmSetVertexStream(gCtx, 0, vb); static const SceGxmPrimitiveType kP[3] = {SCE_GXM_PRIMITIVE_TRIANGLES, SCE_GXM_PRIMITIVE_TRIANGLE_STRIP, SCE_GXM_PRIMITIVE_TRIANGLE_FAN};
-    int e = sceGxmDraw(gCtx, kP[d.prim], SCE_GXM_INDEX_FORMAT_U16, ix, d.count); if (e < 0) { static int said; if (said++ < 5) say("draw: %08x\n", e); }
+    if (d.off >= 0) { if (!beginOff(d.off)) return; } else beginScene(d.target);
+    if (gNote && d.off < 0 && !d.target && gOnceN < kOnce) { Once& o = gOnce[gOnceN++]; o.d = d; memcpy(o.c, d.c, sizeof o.c); memcpy(o.fixed, d.fixed, sizeof o.fixed); o.d.c = o.c; o.d.fixed = o.fixed; o.vp = vp; o.fp = fp; o.V = &v->second; o.F = &f->second; o.vb = vb; o.ix = ix; o.n = n; }
+    issue(d, vp, fp, v->second, f->second, vb, ix);
 }
 
 // ---- the picture
@@ -368,7 +375,33 @@ static void small() { // the picture, for the captures
     (void)fp; SceGxmColorSurface c; if (sceGxmColorSurfaceInit(&c, SCE_GXM_COLOR_FORMAT_U5U6U5_BGR, SCE_GXM_COLOR_SURFACE_LINEAR, SCE_GXM_COLOR_SURFACE_SCALE_NONE, SCE_GXM_OUTPUT_REGISTER_SIZE_32BIT, 480, 272, 480, gSmall + k * 480 * 272 * 2) < 0) return;
     endScene(0); if (sceGxmBeginScene(gCtx, 0, rt, nullptr, nullptr, nullptr, &c, nullptr) < 0) { gScene = -1; return; } gScene = 4; showState(); sceGxmSetViewport(gCtx, 240, 240, 136, -136, 0.5f, 0.5f); sceGxmSetFragmentTexture(gCtx, 0, &gShownTex[gBack]); quad(-1, 1, 1, -1, 0, 0, 1, 1);
 }
-void gpuCapture() { momentAsk(gShow[gFront].data); }
+// What takes the GPU's time: one picture is made again and again while the program waits, without each of its programs in turn. What
+// it takes less then is what that one costs. L and R together ask for it; all of it goes to the log.
+static volatile int gAsked; volatile bool gMeasuring;
+void gpuCapture() { momentAsk(gShow[gFront].data); if (!gAsked) gAsked = 6; }
+static u32 once(u64 fs, u64 vs, int how) { // how: 0 as it is, 1 nothing of it, 2 only the vertices, 3 one plain colour, 4 no blended ones, 5 only blended ones, 6 none of the lit ones
+    static std::unordered_map<u64, SceGxmFragmentProgram*> plains; static SceGxmShaderPatcherId id; static bool made; if (!made) { made = true; Program p = program(false, "float4 main() : COLOR0 { return float4(0.5, 0.5, 0.5, 1.0); }\n"); if (!p.bad) id = p.id; }
+    static u32 k; volatile u32* at = gNotes + 100; sceGxmDepthStencilSurfaceSetForceStoreMode(&gT[0].depth, SCE_GXM_DEPTH_STENCIL_FORCE_STORE_DISABLED); sceGxmDepthStencilSurfaceSetForceLoadMode(&gT[0].depth, SCE_GXM_DEPTH_STENCIL_FORCE_LOAD_DISABLED); if (sceGxmBeginScene(gCtx, 0, gRt[0], nullptr, nullptr, nullptr, &gOwn, &gT[0].depth) < 0) return 0;
+    plain(kW[0], kH[0], gClearV, gCopyF, true); sceGxmSetFragmentTexture(gCtx, 0, &gClearTex); quad(-1, 1, 1, -1, 0, 0, 1, 1);
+    if (how != 1) for (u32 i = 0; i < gOnceN; i++) { Once& o = gOnce[i]; if ((fs && o.d.fsKey == fs) || (how != 2 && vs && o.d.vsKey == vs) || (how == 2 && vs && o.d.vsKey != vs) || (how == 4 && o.d.blend) || (how == 5 && !o.d.blend) || (how == 6 && o.d.lights)) continue; SceGxmFragmentProgram* fp = o.fp;
+        if (how == 3) { SceGxmFragmentProgram*& q = plains[o.d.vsKey]; if (!q && (!id || sceGxmShaderPatcherCreateFragmentProgram(gPatcher, id, SCE_GXM_OUTPUT_REGISTER_FORMAT_UCHAR4, SCE_GXM_MULTISAMPLE_NONE, nullptr, o.V->p, &q) < 0)) { q = nullptr; continue; } fp = q; }
+        if (how == 2) sceGxmSetRegionClip(gCtx, SCE_GXM_REGION_CLIP_ALL, 0, 0, 0, 0); static Program none; issue(o.d, o.vp, fp, *o.V, how == 3 ? none : *o.F, o.vb, o.ix); }
+    sceGxmSetRegionClip(gCtx, SCE_GXM_REGION_CLIP_NONE, 0, 0, 0, 0); *at = 0; SceGxmNotification n = {(unsigned int*)at, ++k}; const u64 t = sceKernelGetProcessTimeWide(); sceGxmEndScene(gCtx, nullptr, &n); while (*at != k) if (sceGxmNotificationWait(&n) < 0) break; return (u32)(sceKernelGetProcessTimeWide() - t);
+}
+static u32 best(u64 fs, u64 vs, int how, int times) { u32 b = ~0u; while (times--) b = std::min(b, once(fs, vs, how)); return b; } // (what disturbs only makes it longer)
+static void measure() {
+    static int n; gMeasuring = true; sceGxmFinish(gCtx); const u64 began = sceKernelGetProcessTimeWide(); u32 c = 0, vn = 0; for (u32 i = 0; i < gOnceN; i++) c += gOnce[i].d.count, vn += gOnce[i].n;
+    const u32 all = best(0, 0, 0, 8), none = best(0, 0, 1, 4), vertices = best(0, 0, 2, 4), flat = best(0, 0, 3, 4), solid = best(0, 0, 4, 4), blended = best(0, 0, 5, 4), unlit = best(0, 0, 6, 4);
+    say("measure %d, at %.0f s: the upper screen %.2f ms; nothing %.2f, only its vertices %.2f, one plain colour %.2f, without what is blended %.2f, only that %.2f, without what is lit %.2f; %u draws, %u corners, %u vertices\n", ++n, began / 1e6, all / 1e3, none / 1e3, vertices / 1e3, flat / 1e3, solid / 1e3, blended / 1e3, unlit / 1e3, gOnceN, c, vn);
+    struct Part { u64 key; const Once* o; u32 draws, corners, us; }; for (int kind = 0; kind < 2; kind++) {
+        std::vector<Part> parts; for (u32 i = 0; i < gOnceN; i++) { const Once& o = gOnce[i]; const u64 key = kind ? o.d.vsKey : o.d.fsKey; size_t j = 0; while (j < parts.size() && parts[j].key != key) j++; if (j == parts.size()) parts.push_back({key, &o, 0, 0, 0}); parts[j].draws++; parts[j].corners += o.d.count; }
+        std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.corners > b.corners; });
+        for (auto& p : parts) { if (sceKernelGetProcessTimeWide() - began > (kind ? 7000000 : 5000000)) break; if (kind) { const u32 t = best(0, p.key, 2, 3); p.us = t > none ? t - none : 0; } else { const u32 t = best(p.key, 0, 0, 4); p.us = t < all ? all - t : 0; } }
+        std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.us > b.us; }); int said = 0;
+        for (auto& p : parts) { if (said++ == 16) break; const Draw& d = p.o->d; u32 instructions = 0; memcpy(&instructions, (const u8*)(kind ? p.o->V->p : p.o->F->p) + 60, 4); say("    %s %08x%08x: %.2f ms; %u draws, %u corners, %u instructions, %s%s%s, textures %d\n", kind ? "vertices" : "colours ", (u32)(p.key >> 32), (u32)p.key, p.us / 1e3, p.draws, p.corners, instructions, d.blend ? "blended" : "solid", d.lights ? ", lit" : "", d.clipped ? ", cut" : "", (d.sampler[0].texture >= 0) + (d.sampler[1].texture >= 0) + (d.sampler[2].texture >= 0)); }
+    }
+    say("    measured in %.1f s\n", (sceKernelGetProcessTimeWide() - began) / 1e6); gMeasuring = false;
+}
 static void put(int t, float x, float y, float w, float h) { sceGxmSetFragmentTexture(gCtx, 0, &gT[t].tex); quad(x / 480 - 1, 1 - y / 272, (x + w) / 480 - 1, 1 - (y + h) / 272, 0, 0, 1, 1); }
 static int gLone; void gpuTransferred(int t) {
     if (t) hudLower(); else { hudUpper(); float r[4]; lowerScreen(r); if (gDirect && gDrawn[0] && !gHudOn && r[2] > 0) { beginScene(0); showState(); put(1, r[0], r[1], r[2], r[3]); } } // (the lower screen as it was last)
@@ -393,10 +426,13 @@ void gpuPresent(bool dialog) { // (dialog: the last picture again, with the syst
     if (!dialog) small(); if (gScene < 0) { const bool c = gClear; gClear = false; beginScene(1); gDrawn[1] = false; gClear = c; } gSlotFrame[gSlot] = gFrameNo; endScene(gFrameNo); if (!dialog) momentFrame(gFrameNo); momentSet(menuCapture() == 2);
     if (dialog) { SceCommonDialogUpdateParam u; memset(&u, 0, sizeof u); u.renderTarget.colorSurfaceData = gShow[gBack].data; u.renderTarget.surfaceType = SCE_GXM_COLOR_SURFACE_LINEAR; u.renderTarget.colorFormat = SCE_GXM_COLOR_FORMAT_U8U8U8U8_ABGR; u.renderTarget.width = 960; u.renderTarget.height = 544; u.renderTarget.strideInPixels = 960; u.displaySyncObject = gShow[gBack].sync; sceCommonDialogUpdate(&u); }
     if (dialog || (flip && !gHudHold)) { // (held: the picture is made as ever, and nobody sees it)
-        sceGxmPadHeartbeat(&gShow[gBack].color, gShow[gBack].sync); void* a = gShow[gBack].data; sceGxmDisplayQueueAddEntry(gShow[gFront].sync, gShow[gBack].sync, &a); gFront = gBack; gBack = (gBack + 1) % 3;
+        sceGxmPadHeartbeat(&gShow[gBack].color, gShow[gBack].sync); void* a = gShow[gBack].data; const u64 q0 = sceKernelGetProcessTimeWide(); sceGxmDisplayQueueAddEntry(gShow[gFront].sync, gShow[gBack].sync, &a); gGpu.queueUs += (u32)(sceKernelGetProcessTimeWide() - q0); gFront = gBack; gBack = (gBack + 1) % 3;
     }
+    if (!dialog && gNote && gOnceN) { gNote = false; measure(); gOnceN = 0; }
+    if (!dialog && gAsked && --gAsked == 1) { if (!gOnce) gOnce = (Once*)malloc(sizeof(Once) * kOnce); gOnceN = 0; gNote = gOnce != nullptr; gAsked = 0; }
     keptOld(); gGpu.keptKb = gKeptBytes >> 10; gHudOn = menuLower() == 3; gHudMap = menuMap(); gTextHd = menuText(); renderFrame(); if (gTexBytes > gArenaSize / 100 * 80) renderFree(150, gTexBytes - gArenaSize / 100 * 65); gFrameNo++; gSlot = (gSlot + 1) % 3; gRingAt = 0; // the next part of the vertices' memory: when the GPU is through with it
-    while (gSlotFrame[gSlot] && (s32)(gNotes[gSlot] - gSlotFrame[gSlot]) < 0) { SceGxmNotification w = {(unsigned int*)gNotes + gSlot, gSlotFrame[gSlot]}; if (sceGxmNotificationWait(&w) < 0) break; }
+    const u64 n0 = sceKernelGetProcessTimeWide(); while (gSlotFrame[gSlot] && (s32)(gNotes[gSlot] - gSlotFrame[gSlot]) < 0) { SceGxmNotification w = {(unsigned int*)gNotes + gSlot, gSlotFrame[gSlot]}; if (sceGxmNotificationWait(&w) < 0) break; }
     size_t k = 0; for (auto& g : gGone) if (g.frame + 3 < gFrameNo) sceClibMspaceFree(gArena, g.p); else gGone[k++] = g; gGone.resize(k);
+    gGpu.gpuWaitUs += (u32)(sceKernelGetProcessTimeWide() - n0); if (gSlotFrame[gSlot]) momentDone(gSlotFrame[gSlot]);
     gGpu.frames++; gGpu.waitUs += (u32)(sceKernelGetProcessTimeWide() - t0);
 }

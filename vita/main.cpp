@@ -101,7 +101,7 @@ static int worker(SceSize, void*) {
         else if (k == 2) { if (c[1]) { u32 q[8]; memcpy(q, c, 32); q[1] = toPhysical((void*)(uintptr_t)c[1]); rFill(q); } bool two = c[1] && c[4]; if (c[1] && !two) kernelPost(0); if (c[4]) kernelPost(two ? 0 : 1); }
         else if (k == 3) { if (c[5] & 0x20) { u32 q[8]; memcpy(q, c, 32); q[1] = toPhysical((void*)(uintptr_t)c[1]); q[2] = toPhysical((void*)(uintptr_t)c[2]); rTransfer(q); } else gpuTransferred((c[4] >> 16) == 320 ? 1 : 0); kernelPost(4); }
         else if (k == 4) kernelPost(4); else if (k == 100) renderTouched(c[1], c[2]); else if (k == 101) gpuRefresh(); else if (k == 102) { gpuPresent(true); sceKernelSignalSema(gDialog, 1); }
-        gGpu.busyUs += (u32)(now() - t); gWorkOut++;
+        { const u32 us = (u32)(now() - t); gGpu.busyUs += us; if (k == 1) gGpu.listUs += us; if (k == 100) gGpu.touchUs += us; } gWorkOut++;
     }
     return 0;
 }
@@ -127,12 +127,13 @@ static int watch(SceSize, void*) { // the program waits for something for ever: 
 }
 void gpuVblank() {
     gBeats++;
-    give({{101}}); static u32 n; static u64 last, idle; u64 t = now(); static u32 shown; if (++n % 60 == 0) { static u64 l; u32 f = gGpu.frames; if (f >= shown && t > l) menuSetFps((int)((f - shown) * 1000000.0 / (t - l) + 0.5)); shown = f; l = t; }
+    { extern volatile bool gMeasuring; if (!gMeasuring) give({{101}}); } static u32 n; static u64 last, idle; u64 t = now(); static u32 shown; if (++n % 60 == 0) { static u64 l; u32 f = gGpu.frames; if (f >= shown && t > l) menuSetFps((int)((f - shown) * 1000000.0 / (t - l) + 0.5)); shown = f; l = t; }
     if (n % 600 == 0) {
         GpuTimes g = gGpu; AudioTimes a = gAudio; double s = (t - last) / 1e6, f = g.frames ? g.frames : 1; memset(&gGpu, 0, sizeof gGpu); gGpu.textureKb = g.textureKb; memset(&gAudio, 0, sizeof gAudio); shown = 0;
         say("%6.0f s: %4.1f fps; a frame: game %5.2f ms, picture %5.2f (waits %5.2f); %u draws, %u vertices; textures %u in %u ms, %u KB; shaders %u in %u ms; sound %u frames of %u us, %u voices, %u late, %u gaps\n", t / 1e6, g.frames / s, ((t - last) - (gIdleUs - idle)) / 1000.0 / f, g.busyUs / 1000.0 / f, g.waitUs / 1000.0 / f,
             (u32)(g.draws / f), (u32)(g.vertices / f), g.textures, g.textureUs / 1000, g.textureKb, g.compiled, g.compileUs / 1000, a.frames, a.frames ? a.us / a.frames : 0, a.voices, a.late, a.dry);
         say("         the picture's parts: finding %.2f ms, vertices %.2f, drawing %.2f; %u draws of %u kept, %u KB; the GPU: upper %.2f ms, lower %.2f, to be shown %.2f, others %.2f\n", g.findUs / 1000.0 / f, g.vertexUs / 1000.0 / f, g.drawUs / 1000.0 / f, (u32)(g.kept / f), (u32)(g.draws / f), g.keptKb, g.sceneUs[0] / 1000.0 / f, g.sceneUs[1] / 1000.0 / f, g.sceneUs[2] / 1000.0 / f, g.sceneUs[3] / 1000.0 / f);
+        const RenderCost c = gCost; memset(&gCost, 0, sizeof gCost); say("         its lists %.2f ms, looking at textures %.2f (%u KB, %u whole), notices %.2f; it waits for the screen %.2f, for the GPU %.2f; shown for 1, 2, 3, more 60ths: %u, %u, %u, %u\n", g.listUs / 1000.0 / f, c.textureUs / 1000.0 / f, (u32)(c.bytes / 1024 / f), (u32)(c.hashes / f), g.touchUs / 1000.0 / f, g.queueUs / 1000.0 / f, g.gpuWaitUs / 1000.0 / f, g.pace[0], g.pace[1], g.pace[2], g.pace[3]);
         last = t; idle = gIdleUs; sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
     }
 }
@@ -151,7 +152,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/albw_log.txt", "/albw_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     psvDebugScreenInit(); gLog = sceIoOpen(DIR "/albw_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/albw_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("albw-vita, test 4\n\n");
+    say("albw-vita, test 5\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

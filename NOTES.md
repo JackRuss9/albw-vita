@@ -32,3 +32,8 @@ The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What
   into what is shown when it fills it; depth is only stored if the picture is gone on with. The log has the GPU's time by
   kind of picture ("gpu times").
 - `vita/moment.cpp`: L and R together write the picture and, if asked, the last draws. `tools/moment.py` reads them.
+- The program says in every picture that all of its memory may have been written, so every texture in use was looked at
+  whole: 0.8 MB a picture in A Link Between Worlds, 1.3 MB in a menu of Majora's Mask 3D, about 15 ms of the picture's
+  thread, which no measure in the log explained. Now what has been still for a while is only looked at in part (`lookSame`).
+- L and R together also measure the GPU (`measure` in `vita/gxm.cpp`): a picture is made again
+  and again without each of its programs in turn, and what each one costs goes to the log.

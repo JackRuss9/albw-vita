@@ -1,6 +1,6 @@
 # A Link Between Worlds for the PS Vita
 
-A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 4.
+A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 5.
 
 **No game data is here.** The program and its files are read from your own copy.
 
@@ -24,7 +24,7 @@ In the settings, LOWER SCREEN: ALL ON ONE SCREEN. The picture is the upper scree
 - Cross closes what is open too. The map and the menus can be touched.
 
 ### Captures
-L and R pressed together keep the picture in `ux0:data/albw/captures/`. The setting CAPTURE WITH L AND R can turn it off, or keep the last second of drawing too, for looking for errors. That file has data of the game: do not publish it.
+L and R pressed together keep the picture in `ux0:data/albw/captures/`, and the game stops for some seconds while the GPU is measured for the log. The setting CAPTURE WITH L AND R can turn it off, or keep the last second of drawing too, for looking for errors. That file has data of the game: do not publish it.
 
 ## Logs
 `albw_log.txt`, `albw_out.txt` and `albw_new_shaders.txt` in `ux0:data/albw/`.
