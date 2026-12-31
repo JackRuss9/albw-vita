@@ -1,0 +1,25 @@
+# Notes
+The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What is this game's own:
+- Text and constants 0x100000-0x6FE5F8, data from 0x6FF000. It asks for 0x3AD4000 of linear memory and little else.
+- `src/table.inc` (by `tools/mktab.py`) has the places of 93,449 addresses, and of the instructions with memory areas in them.
+- Twenty places round an address as a number with a sign. On the Vita addresses are above 0x80000000, so they went the wrong way: those checks are taken out and the division is the unsigned one.
+- The upper screen was drawn for both eyes. The jump at 0x32321C leaves out the right one.
+- The program can draw the lower screen in every other picture (byte 0x18B of its framework). A setting makes it always do so.
+- All vertex programs but one are in RegionBoot.szs: as DVLB files, and as lists of commands for the layouts.
+- The map is cut by the PICA's scissor. GXM only cuts by tiles, so the fragment program does it.
+- Lights: the edge table by light and normal (selector 3) is made. Not made: the second table with normal maps.
+- `ref` and `moved` gave the same GPU lists for 26,000 frames.
+- Two loops (0x504FB0, 0x504FF0) wait for the GPU looking at a byte, with no call. Our threads change only in calls,
+  so the first test stopped there: `waitGpu` in `kernel.cpp` sleeps a little each time. `LATE=ticks` makes the GPU and
+  the files answer late on a PC too, and `ASVITA=1` puts everything where the Vita had it.
+- The programs for the layouts find a constant by a number with a fraction (`mova` with 4.625: the fraction says how the
+  corner is turned). The PICA leaves the fraction out; Sony's compiler rounds instead, so every frame and button was made
+  from the next one's numbers. `int(floor(x))` is what works.
+- Shadows are volumes counted in the stencil, with a logical operation that writes no colour, and then one rectangle that
+  darkens what was counted (what is there, times a constant). GXM has no such blend: the program gives the constant as its
+  colour, and the blend is by the source's colour.
+- Nearly everything says "blend: what comes, times one". It is no blend: told so, the GPU leaves out what is hidden.
+- `src/hud.cpp`, `src/one.cpp`: all on one screen. *(0x7142C8) is the scene, +0x80 its lower screen: +0x176 what it shows
+  (8 the place, 4 the items, 1 both can be opened), +0x9C how far it is (0; 5, 6, 7 the items; 10, 11, 12 the gear).
+- A shader that is not in the list is made while playing, and what needs it is not drawn until then. The thread that makes
+  them only began after a start with something to prepare: from the second start on, new things were never seen.

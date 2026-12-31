@@ -1,0 +1,6 @@
+*.3ds
+*.bin
+*.cci
+*.vpk
+__pycache__/
+run/
