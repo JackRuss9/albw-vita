@@ -97,7 +97,7 @@ bool programLoad(const char* rom) {
     u32* eye = (u32*)place(0x32321C); if (*eye == 0xE594011C) *eye = branch(14, eye, eye + 13); // the upper screen for the right eye is not drawn
     extern int gLowerHalf; u32* half = (u32*)place(0x3228FC); if (gLowerHalf && half[0] == 0xE5D60088 && half[2] == 0x15D6008B) half[0] = 0xE3A00001, half[2] = 0xE1A00000; // the lower screen in every other picture: the program's own way, which it has only for some of its parts
     gStubNext = stub;
-    { void kernelHooks(); kernelHooks(); void oneHooks(); oneHooks(); }
+    { void kernelHooks(); kernelHooks(); void oneHooks(); oneHooks(); void cheatsHooks(); cheatsHooks(); }
     for (size_t i = 0; i < gHooks.size(); i++) { // our own at the beginning of one of the program's functions
         u32* at = (u32*)place(gHooks[i].at); u32 w = *at; u32* s = gStubNext;
         if ((w & 0x0F000000) == 0x0A000000 || (w & 0x0F000000) == 0x0B000000 || (w & 0x000F0000) == 0x000F0000) { printf("no hook at %06x: %08x\n", gHooks[i].at, w); continue; }

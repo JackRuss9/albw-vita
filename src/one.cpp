@@ -7,7 +7,7 @@
 #include "ctr.h"
 #include "hud.h"
 volatile int gHudMode; bool gHudHold; extern u32 gPad; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern bool gTouch; extern u16 gTouchX, gTouchY;
-static u8* object(u32 a) { return a > 0x1000000 && !(a & 3) ? (u8*)(uintptr_t)a : nullptr; }
+void say(const char* f, ...); static u8* object(u32 a) { return a > 0x1000000 && !(a & 3) ? (u8*)(uintptr_t)a : nullptr; }
 static volatile bool gStop; static bool gStopped; enum { NOTHING, MAP, GEAR, ITEMS, CLOSE };
 static volatile int gWant; // the button to be taken as touched
 void (*gTurn)(); // (the walk of main_pc.cpp)
@@ -22,11 +22,14 @@ void oneScreen(bool on, bool dim, u32 ms) { // each 60th of a second, with gPad 
     static int goal; static bool map, eat; static u32 last, end, since, pulse, chosen; static u8* wasUi; const u32 down = gPad & ~last, up = last & ~gPad; last = gPad;
     u8* scene = object(*(u32*)place(0x7142C8)); u8* ui = scene ? object(*(u32*)(scene + 0x80)) : nullptr; if (ui != wasUi) { wasUi = ui; map = gStopped = gStop = false; goal = NOTHING; }
     if (!on || !ui) { gHudMode = HUD_OTHER; gFast = gHudHold = map = gStop = false; goal = NOTHING; return; }
-    const u8 mode = ui[0x176], step = ui[0x9C]; const bool field = mode & 8, items = !field && mode & 4, message = scene[0x5B8] == 1; if (message && !gStopped) { map = false; if (field) goal = NOTHING; }
+    const u8 mode = ui[0x176], step = ui[0x9C]; const bool field = mode & 8, items = !field && mode & 4, both = mode & 1; // (both: the gear and the items may be opened; not at the beginning of the game)
+    static u8* talks; static u8 said; static bool sure; if (scene != talks) { talks = scene; said = scene[0x5B8]; sure = false; } if (scene[0x5B8] != said) { said = scene[0x5B8]; sure = true; } const bool message = sure && said == 1; // (until the first message of a scene there is whatever the memory had: it may be 1, and START did nothing then)
+    if (down & 8) say("START at %u: shows %02x, step %u, message %02x%s%s%s%s, towards %d\n", ms, mode, step, scene[0x5B8], sure ? "" : " (not yet known)", dim ? ", dim" : "", map ? ", the map" : "", gStopped ? ", stopped" : "", goal);
+    if (message && !gStopped) { map = false; if (field) goal = NOTHING; }
     auto go = [&](int g) { goal = g; end = ms + 2500; since = 0; };
     if (!message && !(field && dim && !map)) { // (while something is told START skips it, and goes on from the pause)
         const int at = !field ? items ? ITEMS : GEAR : map ? MAP : NOTHING, by = down & 0x100 ? 1 : down & 0x200 ? 2 : 0; if (gPad & 8) eat = true;
-        if (at && !goal) { if (down & 8 || (at == MAP && down & 2)) { if (at == MAP) map = false; else go(CLOSE); eat = true; } else if (by) { go((at - 1 + by) % 3 + 1); if (goal != MAP && at == MAP) map = false; } }
+        if (at && !goal) { if (down & 8 || (at == MAP && down & 2)) { if (at == MAP) map = false; else go(CLOSE); eat = true; } else if (by && (both || !field)) { go((at - 1 + by) % 3 + 1); if (goal != MAP && at == MAP) map = false; } }
         else if (!at && !goal && down & 8 && step == 0) map = true;
         if (at || goal) gPad &= ~0x300u; if (map) { gPad &= ~3u; gPadX = gPadY = 0; }
         if (field) { if (gPad & 4) { gPad &= ~4u; if (gPadCX || gPadCY) chosen = 0; else if (down & 4) chosen = 1; } if (up & 4 && chosen) { chosen = 0; if (!map && !goal) pulse = ms + 120; } } // (the game's own pause)
@@ -37,11 +40,12 @@ void oneScreen(bool on, bool dim, u32 ms) { // each 60th of a second, with gPad 
     if (goal) {
         if (ms > end || (goal == GEAR && !field && !items) || (goal == ITEMS && items) || (goal == CLOSE && field)) goal = NOTHING; else if (goal == MAP && field && step == 0) { goal = NOTHING; map = true; }
         else if (field) {} // (its button: see below)
-        else if (step == 11 || step == 6) { if (!since || ms > since + 500) since = ms; if (ms - since < 60) gPad |= 2; }
+        else if (step == 11 || step == 6) { if (!since || ms > since + 160) since = ms; if (ms - since < 60) gPad |= 2; }
         else since = 0;
     }
     if (!field) gStopped = false; // (the menu does it then)
     static int calm; const bool moves = goal || (!field && step != 11 && step != 6); if (moves) calm = 4; else if (field && calm > 3) calm = 2; else if (calm) calm--; // (what was drawn is seen a little later)
     gWant = !field || step != 0 || ms % 100 >= 50 ? 0 : goal == GEAR ? 0x130 : goal == ITEMS ? 0x140 : 0;
-    gFast = moves; gStop = map; gHudHold = moves || calm; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
+    static u32 held; if (!(moves || calm)) held = ms; const bool late = ms - held > 700; if (late && goal && field) { say("the menu does not come: shows %02x, step %u, towards %d\n", mode, step, goal); goal = NOTHING; } // (then what there is, is seen)
+    gFast = moves; gStop = map; gHudHold = (moves || calm) && !late; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
 }

@@ -19,6 +19,7 @@
 #include "vita.h"
 #include "../src/pica.h"
 #include "../src/render.h"
+#include "../src/cheats.h"
 #include "../src/hud.h"
 #include "../src/text.h"
 #include <psp2/touch.h>
@@ -30,7 +31,7 @@
 extern "C" { unsigned int _newlib_heap_size_user = 140 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 5 * 1024 * 1024; }
 #define DIR "ux0:data/albw"
 extern int gCodeBlock; void kernelClear(Obj*); extern u32 gPad, gCalls[64], gSwitches; extern int gLanguage; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
-static int gLog = -1; static bool gText = false; /* (only when something is wrong) */ static char gLast[1100];
+void menuCheats(Cheats& c); static int gLog = -1; static bool gText = false; /* (only when something is wrong) */ static char gLast[1100];
 void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b, f, a); va_end(a); if (n > 511) n = 511;
     if (gLog >= 0) sceIoWrite(gLog, b, n); { size_t k = strlen(gLast); if (k + n > 1000) { const size_t cut = k + n - 1000 < k ? k + n - 1000 : k; memmove(gLast, gLast + cut, k - cut + 1); k -= cut; } memcpy(gLast + k, b, n); gLast[k + n] = 0; } if (gText) psvDebugScreenPrintf("%s", b); }
 static u64 now() { return sceKernelGetProcessTimeWide(); }
@@ -85,7 +86,7 @@ void hostInput() {
         else if (!back && r[2] > 0) { float x = (t.report[i].x / 2.f - r[0]) / r[2], y = (t.report[i].y / 2.f - r[1]) / r[3]; if (x >= 0 && x < 1 && y >= 0 && y < 1) { gTouch = true; gTouchX = (u16)(x * 320); gTouchY = (u16)(y * 240); continue; } }
         if (!(m >> back & 1)) continue; int right = t.report[i].x >= 960, bit = 1 << (back * 2 + right); gPad |= right ? 0x8000 : 0x4000; if (!(said & bit)) { said |= bit; say("%s by the %s touch\n", right ? "ZR" : "ZL", back ? "rear" : "front"); }
     }
-    oneScreen(one, gHudDim, (u32)(now() / 1000)); // (all on one screen: START goes through the map, the gear and the items)
+    oneScreen(one, gHudDim, (u32)(now() / 1000)); menuCheats(gCheats); cheatsApply(); // (all on one screen: START goes through the map, the gear and the items)
 }
 // the GPU's work: a thread of its own does it, in the order it was given, while the program goes on as on the 3DS
 struct Work { u32 c[8]; }; static Work gWork[256]; static std::atomic<u32> gWorkIn, gWorkOut; static SceUID gWorkGo;
@@ -152,7 +153,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/albw_log.txt", "/albw_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     gLog = sceIoOpen(DIR "/albw_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/albw_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("albw-vita, test 7\n\n");
+    say("albw-vita, test 8\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

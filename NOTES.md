@@ -53,3 +53,6 @@ The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What
 - ETC1 textures are only taken by GXM with `SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT`.
 - Of `shaders.txt`, the lines with a + are made while playing: they are from the files, and nobody has seen them asked for yet.
 - `sceGxmInitialize` refuses any flag: the extended formats need `sceGxmVshInitialize`. If that fails, the program begins without them and decodes ETC1.
+- The scene's +0x5B8 (a message is open) is not set until the first message: until then it is whatever the memory had. It is believed only after it was seen to change.
+- Mode 12 has neither gear nor items yet (the beginning of the game). Asking for them froze the picture for 2.5 s. Nothing is held for more than 0.7 s now.
+- Link's data is at `*(*(0x70FB60)+0x10)`: +0x451C is the energy, a float, 600 at first.

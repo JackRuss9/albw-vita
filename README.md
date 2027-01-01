@@ -1,6 +1,6 @@
 # A Link Between Worlds for the PS Vita
 
-A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 7.
+A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 8.
 
 **No game data is here.** The program and its files are read from your own copy.
 
@@ -25,6 +25,19 @@ This is the default (LOWER SCREEN in the settings). The picture is the upper scr
 
 ### Captures
 L and R pressed together keep the picture in `ux0:data/albw/captures/`, and the game stops for some seconds while the GPU is measured for the log. This is off until you turn on CAPTURE WITH L AND R in the settings. It can keep the last second of drawing too, for looking for errors. That file has data of the game: do not publish it.
+
+## Cheats
+
+Opened with **D-pad left + Circle**, all off at first, kept with the settings.
+
+| Cheat | What it does |
+| --- | --- |
+| All of a message at once |  |
+| Endless energy | for the items |
+| Endless hearts |  |
+| Enemies fall at one hit |  |
+| Rupees, always full | 9999 |
+| Small keys are not used up |  |
 
 ## Logs
 `albw_log.txt`, `albw_out.txt` and `albw_new_shaders.txt` in `ux0:data/albw/`.
