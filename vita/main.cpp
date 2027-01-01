@@ -30,9 +30,9 @@
 extern "C" { unsigned int _newlib_heap_size_user = 140 * 1024 * 1024; unsigned int sceUserMainThreadStackSize = 5 * 1024 * 1024; }
 #define DIR "ux0:data/albw"
 extern int gCodeBlock; void kernelClear(Obj*); extern u32 gPad, gCalls[64], gSwitches; extern int gLanguage; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern u64 gRead, gReadTime; extern const char* gSaves; extern bool gTouch; extern u16 gTouchX, gTouchY;
-static int gLog = -1; static bool gText = true; static char gLast[512];
+static int gLog = -1; static bool gText = false; /* (only when something is wrong) */ static char gLast[1100];
 void say(const char* f, ...) { char b[512]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b, f, a); va_end(a); if (n > 511) n = 511;
-    if (gLog >= 0) sceIoWrite(gLog, b, n); memcpy(gLast, b, sizeof b); if (gText) psvDebugScreenPrintf("%s", b); }
+    if (gLog >= 0) sceIoWrite(gLog, b, n); { size_t k = strlen(gLast); if (k + n > 1000) { const size_t cut = k + n - 1000 < k ? k + n - 1000 : k; memmove(gLast, gLast + cut, k - cut + 1); k -= cut; } memcpy(gLast + k, b, n); gLast[k + n] = 0; } if (gText) psvDebugScreenPrintf("%s", b); }
 static u64 now() { return sceKernelGetProcessTimeWide(); }
 static u64 gIdleUs; static SceUID gWake;
 bool hostMotion(float* g, float* a) { // the mean of the readings since the last time
@@ -132,7 +132,7 @@ void gpuVblank() {
         GpuTimes g = gGpu; AudioTimes a = gAudio; double s = (t - last) / 1e6, f = g.frames ? g.frames : 1; memset(&gGpu, 0, sizeof gGpu); gGpu.textureKb = g.textureKb; memset(&gAudio, 0, sizeof gAudio); shown = 0;
         say("%6.0f s: %4.1f fps; a frame: game %5.2f ms, picture %5.2f (waits %5.2f); %u draws, %u vertices; textures %u in %u ms, %u KB; shaders %u in %u ms; sound %u frames of %u us, %u voices, %u late, %u gaps\n", t / 1e6, g.frames / s, ((t - last) - (gIdleUs - idle)) / 1000.0 / f, g.busyUs / 1000.0 / f, g.waitUs / 1000.0 / f,
             (u32)(g.draws / f), (u32)(g.vertices / f), g.textures, g.textureUs / 1000, g.textureKb, g.compiled, g.compileUs / 1000, a.frames, a.frames ? a.us / a.frames : 0, a.voices, a.late, a.dry);
-        say("         the picture's parts: finding %.2f ms, vertices %.2f, drawing %.2f; %u draws of %u kept, %u KB; the GPU: upper %.2f ms, lower %.2f, to be shown %.2f, others %.2f\n", g.findUs / 1000.0 / f, g.vertexUs / 1000.0 / f, g.drawUs / 1000.0 / f, (u32)(g.kept / f), (u32)(g.draws / f), g.keptKb, g.sceneUs[0] / 1000.0 / f, g.sceneUs[1] / 1000.0 / f, g.sceneUs[2] / 1000.0 / f, g.sceneUs[3] / 1000.0 / f);
+        say("         the picture's parts: finding %.2f ms, vertices %.2f, drawing %.2f; %u draws of %u kept, %u KB, %u waited; the GPU: upper %.2f ms, lower %.2f, to be shown %.2f, others %.2f\n", g.findUs / 1000.0 / f, g.vertexUs / 1000.0 / f, g.drawUs / 1000.0 / f, (u32)(g.kept / f), (u32)(g.draws / f), g.keptKb, (u32)(g.waited / f), g.sceneUs[0] / 1000.0 / f, g.sceneUs[1] / 1000.0 / f, g.sceneUs[2] / 1000.0 / f, g.sceneUs[3] / 1000.0 / f);
         const RenderCost c = gCost; memset(&gCost, 0, sizeof gCost); say("         its lists %.2f ms, looking at textures %.2f (%u KB, %u whole), notices %.2f; it waits for the screen %.2f, for the GPU %.2f; shown for 1, 2, 3, more 60ths: %u, %u, %u, %u\n", g.listUs / 1000.0 / f, c.textureUs / 1000.0 / f, (u32)(c.bytes / 1024 / f), (u32)(c.hashes / f), g.touchUs / 1000.0 / f, g.queueUs / 1000.0 / f, g.gpuWaitUs / 1000.0 / f, g.pace[0], g.pace[1], g.pace[2], g.pace[3]);
         last = t; idle = gIdleUs; sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
     }
@@ -142,7 +142,7 @@ static int systemLanguage() { // the 3DS's number for the console's
     SceAppUtilInitParam i; SceAppUtilBootParam b; memset(&i, 0, sizeof i); memset(&b, 0, sizeof b); sceAppUtilInit(&i, &b); int l = 1; sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_LANG, &l);
     switch (l) { case SCE_SYSTEM_PARAM_LANG_FRENCH: return 2; /* (the American one has no more) */ case SCE_SYSTEM_PARAM_LANG_SPANISH: return 5; default: return 1; }
 }
-extern "C" __attribute__((used)) const char kRoom[0x300] = "room"; // vita-elf-create puts its tables between the last of the instructions and the next page: if it says there is no place, change this size
+extern "C" __attribute__((used)) const char kRoom[ROOM] = "room"; // vita-elf-create puts its tables between the last of the instructions and the next page: if it says there is no place, change this size
 static std::string find() {
     SceUID d = sceIoDopen(DIR); std::string r; if (d < 0) return r; SceIoDirent e;
     for (memset(&e, 0, sizeof e); r.empty() && sceIoDread(d, &e) > 0; memset(&e, 0, sizeof e)) { std::string n = e.d_name; if (n.size() > 4) { std::string x = n.substr(n.size() - 4); for (char& c : x) c = (char)tolower(c); if (x == ".3ds" || x == ".cci" || x == ".cxi") r = std::string(DIR "/") + n; } }
@@ -151,8 +151,8 @@ static std::string find() {
 int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/albw_log.txt", "/albw_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
-    psvDebugScreenInit(); gLog = sceIoOpen(DIR "/albw_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/albw_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("albw-vita, test 5\n\n");
+    gLog = sceIoOpen(DIR "/albw_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/albw_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
+    say("albw-vita, test 6\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }
@@ -162,5 +162,5 @@ int main() {
     say("loaded in %.1f s\n", now() / 1e6); sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START); sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START); sceIoMkdir(DIR "/saves", 0777);
     gLanguage = menuLanguage() ? menuLanguage() : systemLanguage(); say("language: %d\n", gLanguage);
     gDialog = sceKernelCreateSema("dialog", 0, 0, 1, nullptr); gWake = sceKernelCreateSema("wake", 0, 0, 1, nullptr); gReadGo = sceKernelCreateSema("read", 0, 0, 64, nullptr); gWorkGo = sceKernelCreateSema("work", 0, 0, 300, nullptr);
-    gpuInit(); start("files", reader, SCE_KERNEL_CPU_MASK_USER_2, 10, 64 << 10); start("picture", worker, SCE_KERNEL_CPU_MASK_USER_1, 0, 512 << 10); audioInit(); start("watch", watch, SCE_KERNEL_CPU_MASK_USER_2, 5, 16 << 10); gText = false; kernelRun(); hostEnd(5);
+    gpuInit(); start("files", reader, SCE_KERNEL_CPU_MASK_USER_2, 10, 64 << 10); start("picture", worker, SCE_KERNEL_CPU_MASK_USER_1, 0, 512 << 10); audioInit(); start("watch", watch, SCE_KERNEL_CPU_MASK_USER_2, 5, 16 << 10); gTexNative = menuNative(); kernelRun(); hostEnd(5);
 }

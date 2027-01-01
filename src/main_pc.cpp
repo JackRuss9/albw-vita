@@ -15,7 +15,9 @@ extern u64 gRead; extern u32 gPad;
 static std::map<u64, std::string> gRecipes; static FILE* gList; static int gScene = -1;
 int devTexture(int old, int, int, int, const u32* const*) { static int n; return old < 0 ? n++ : old; }
 int devAlpha(int old, int w, int h, int l, const u8*, bool) { return devTexture(old, w, h, l, nullptr); }
+int devNative(int old, int w, int h, int l, const u8*, u32) { return devTexture(old, w, h, l, nullptr); }
 void devDrop(int) {}
+void hudChange(Draw&) {}
 int devTarget(int, int) { static int n = 1 << 20; return n++; }
 void devCopy(int, int, float, float) {}
 void devClear(u32) {}
@@ -83,25 +85,37 @@ static void state() { // FULL=form: as late in a game, with something on each bu
     if (getenv("UI")) { static u32 was[4]; u32 sc = *(u32*)place(0x7142C8), ui = sc > 0x100000 && !(sc & 3) ? *(u32*)(uintptr_t)(sc + 0x80) : 0; u32 v[4] = {sc, ui, ui > 0x100000 ? *(u32*)(uintptr_t)(ui + 0x174) : 0, sc > 0x100000 ? (u32)*(u8*)(uintptr_t)(sc + 0x5B8) : 0}; if (ui > 0x100000 && getenv("UI")[0] == '2') { static u32 old[24]; u32* q = (u32*)(uintptr_t)(ui + 0x98); if (memcmp(old, q, 32)) { memcpy(old, q, 32); printf("UI state %d:", gFrame); for (int i = 0; i < 8; i++) printf(" %x", q[i]); printf("\n"); } } if (memcmp(v, was, 16)) { memcpy(was, v, 16); printf("UI frame %d: scene %x ui %x mode %08x message %d\n", gFrame, v[0], v[1], v[2], v[3]); } }
     static const char* touches = getenv("TOUCH"); if (touches) for (const char* q = touches; *q;) { int f, x, y, n, z = 0; if (sscanf(q, "%d:%d:%d:%d%n", &f, &x, &y, &n, &z) != 4) break; if (gFrame >= f && gFrame < f + n) { gTouch = true; gTouchX = (u16)x; gTouchY = (u16)y; } q += z; if (*q == ',') q++; }
 }
-static void monkey() { // plays, always alike
+// WARP=course:first:last[:spawn] : from place to place as the game itself goes, each for EACH frames from WARPAT on
+extern void (*gTurn)(); static int gWarp[4], gWarps, gNext; static void turn() {
+    static int at = gWarpAt, step; gNext = at; if (gFrame < at) return; u8* m = (u8*)(uintptr_t)*(u32*)place(0x709DF8); if (!m) return; const int stage = gWarp[1] + step; if (stage > gWarp[2]) { printf("walked\n"); hostEnd(0); }
+    struct { signed char course; u8 x[3]; int stage; u16 spawn; u8 y[2]; } to = {(signed char)gWarp[0], {}, stage, (u16)gWarp[3], {}}; typedef int (*F)(u8*, void*, int, int); const int ok = ((F)place(0x4EF418))(m, &to, 0, 0); static int tries; printf("WARP %d %d: %d frame %d, now %d %d\n", gWarp[0], stage, ok, gFrame, (signed char)m[24], *(int*)(m + 28)); fflush(stdout);
+    if (ok || ++tries > 40) { tries = 0; step++; at = gFrame + (getenv("EACH") ? atoi(getenv("EACH")) : 420); } else at = gFrame + 10;
+}
+static void monkey() {
+    { static bool first = true; if (first) { first = false; if (const char* w = getenv("WARP")) { gWarps = sscanf(w, "%d:%d:%d:%d", gWarp, gWarp + 1, gWarp + 2, gWarp + 3); gTurn = turn; } } } // plays, always alike
     static u32 r = 1; if (!gMonkey || gFrame < 400) return; if (gFrame == 400) r = gMonkey;
     if (gFrame % 12 == 0) { r = r * 1103515245 + 12345; u32 q = r >> 16 & 31; static const u32 k[32] = {1,1,1,1,1,1,1,1,1,8,8,2,0x800,0x400,0x100,0x200,0x10,0x20,0x40,0x80,1,1,0x80,0x10,0,0,0,0,1,1,1,0x80};
         gPad = k[q]; r = r * 1103515245 + 12345; int d = r >> 16 & 15; gPadX = d == 1 ? 150 : d == 2 ? -150 : 0; gPadY = d >= 3 && d < 9 ? 150 : d == 9 ? -150 : 0;
         r = r * 1103515245 + 12345; gTouch = (r >> 16 & 15) == 0; gTouchX = (r >> 20) % 320; gTouchY = (r >> 12) % 240; }
     if (gFrame % 12 == 6) { gPad = 0; gTouch = false; }
     static const char* keys = getenv("KEYS"); static int from = getenv("KEYSFROM") ? atoi(getenv("KEYSFROM")) : 0; if (keys && gFrame >= from) { gPad = 0; gPadX = gPadY = 0; gTouch = false; for (const char* q = keys; *q;) { char* e; u32 f = (u32)strtoul(q, &e, 10), b = *e == ':' ? (u32)strtoul(e + 1, &e, 16) : 0; if ((u32)gFrame >= f && (u32)gFrame < f + 6) { gPad = b & 0xFFFF; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } q = *e == ',' ? e + 1 : e; if (*e && *e != ',') break; } } // KEYS=frame:buttons,...
+    if (gTurn && gFrame > (gNext ? gNext : gWarpAt) + 1500) { printf("fault: it does not go on\n"); hostEnd(3); }
+    if (gTurn && gFrame >= gWarpAt) { static const u32 d[8] = {0x10000, 0x40000, 0x20000, 0x80000, 0x50000, 0xA0000, 0x90000, 0x60000}; const int f = (gFrame - gWarpAt) / 24, k = f % 12; const u32 b = k == 0 ? 2 : k == 6 ? 1 : k == 9 ? (f % 24 == 9 ? 0x800 : 0x400) : d[f / 5 % 8]; const bool tap = gFrame % 24 < 6; gPad = b >> 16 ? 0 : tap ? b : 0; gPadY = b >> 16 & 1 ? 150 : b >> 17 & 1 ? -150 : 0; gPadX = b >> 18 & 1 ? 150 : b >> 19 & 1 ? -150 : 0; } // (here and there)
     if (gFrame == 700 && getenv("COUNTLIST")) { std::map<std::string, int> t[2][2]; char b[1024]; Recipe q; FILE* f = fopen(getenv("COUNTLIST"), "r"); int bad = 0; while (f && fgets(b, sizeof b, f)) { const bool plus = b[0] == '+'; if (!recipeRead(b + plus, q)) { bad++; continue; } std::string x = recipeText(q); if (!plus || !t[0][q.vertex].count(x)) t[plus][q.vertex][x]++; } printf("LIST now %zu colours %zu vertices, later %zu %zu, unknown %d\n", t[0][0].size(), t[0][1].size(), t[1][0].size(), t[1][1].size(), bad); } // how many programs a list makes
     if (getenv("ONE")) { const u32 q = gPad; oneScreen(true, false, (u32)(gFrame * 1000ull / 60)); if (getenv("UI") && (q != gPad || q)) printf("PAD %d: %x to %x\n", gFrame, q, gPad); static int was[2]; if (was[0] != gHudMode || was[1] != gHudHold) { was[0] = gHudMode; was[1] = gHudHold; printf("ONE frame %d: %d%s\n", gFrame, was[0], was[1] ? " held" : ""); } }
     static int second = -1; if (second < 0) second = getenv("CSTICK") ? atoi(getenv("CSTICK")) : 0; if (second) gPadCX = (s16)second; // (the second stick held to one side)
 }
 void gpuSwap(int, const u32*) {}
 static void shut();
+extern "C" __attribute__((noinline)) void gdbStop() { asm volatile("nop"); } // a place for a debugger: GDBAT=frame
 void gpuVblank() {
+    { static const int at = getenv("GDBAT") ? atoi(getenv("GDBAT")) : -1; if (gFrame == at) gdbStop(); }
     shut();
     if (gLists) { printf("%4d: %u lists %u bytes %016llx read %llu\n", gFrame, gLists, gBytes, (unsigned long long)gHash, (unsigned long long)gRead); fflush(stdout); }
     gLists = gBytes = 0; gHash = 0xcbf29ce484222325ull; gFrame++; monkey(); state(); walk();
     static int kept; if (gDump && ++kept == 2) { fclose(gDump); gDump = nullptr; kept = 0; } // (a frame is two of these)
     static const int from = getenv("FROM") ? atoi(getenv("FROM")) : 0; if (gDumpAt > 0 && gFrame >= from && gFrame % gDumpAt == 0) { { char n[32]; snprintf(n, sizeof n, "frame%d.bin", gFrame); gDump = fopen(n, "wb"); } fwrite(gLinear.at, 1, gLinear.size, gDump); fwrite(gVram.at, 1, gVram.size, gDump); fwrite(&gPica, 1, sizeof gPica, gDump); }
+    { static const char* st = getenv("STATES"); int f0, f1; if (st && sscanf(st, "%d:%d", &f0, &f1) == 2 && gFrame >= f0 && gFrame < f1) { char n[32]; snprintf(n, sizeof n, "st%d", gFrame); setenv("CTR_STATE", n, 1); keepState(); unsetenv("CTR_STATE"); } } // the memory in these frames
     if (gFrame >= gStop) {
         if (getenv("STACKS")) { void stackUse(); stackUse(); } keepState(); if (gWave) fclose(gWave); fflush(stdout); _exit(0); }
 }

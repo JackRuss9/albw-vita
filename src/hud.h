@@ -4,6 +4,7 @@
 #include "render.h"
 struct HudPart { int screen; float from[4], to[4]; }; // of 0 the upper or 1 the lower screen this part (0 to 1), to here on a picture of 960x544: x, y, width, height
 extern int gHudOn; extern bool gHudMap, gHudHelp;
+extern int gHudCut[4]; extern bool gHudCutOn; // while something is put: cut there
 extern bool gHudPutting;                 // what comes now is what was kept
 extern bool gHudHold;                    // the picture stays as it is: from a menu to the next one the game shows the place for a moment
 bool hudTake(const Draw& d);             // a device asks before it draws: true, it is kept

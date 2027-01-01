@@ -7,7 +7,7 @@
 #include <cmath>
 #include <unordered_map>
 #include <vector>
-int gHudOn; bool gHudMap, gHudHelp, gHudPutting; volatile bool gHudDim;
+int gHudCut[4]; bool gHudCutOn; int gHudOn; bool gHudMap, gHudHelp, gHudPutting; volatile bool gHudDim;
 struct Box { float x0, y0, x1, y1; };
 struct Kept { Draw d; float c[96][4], fixed[12][4]; std::vector<u8> data; std::vector<u16> index; std::vector<Box> quad; };
 struct List { std::vector<Kept*> all; size_t n = 0; void clear() { n = 0; } Kept& next() { if (n == all.size()) all.push_back(new Kept()); return *all[n++]; } };
@@ -41,6 +41,9 @@ bool hudTake(const Draw& d) {
     for (u32 i = 0; i < d.count; i += 6) { Box b; if (!boxOf(d, i, 320, b)) return true; quads.push_back(b); for (const Piece& p : kPlay) some |= within(b, p.x0, p.y0, p.x1, p.y1);
         if (d.count == 6 && b.x0 > -1 && b.x0 < 1 && b.x1 > 319 && b.x1 < 321 && b.y0 > -1 && b.y0 < 1 && b.y1 > 239 && b.y1 < 241 && l.n) { gShade[gNow] = 1; } } // (over what was there: a shade)
     if (some) keep(l, d, quads); return true;
+}
+void hudChange(Draw& d) { // with the gear and the items the place is drawn as it was seen, and the line of text over it lets some of it through: here only that line is shown, so what is behind it is black
+    if (gHudOn && gHudMode == HUD_MENU && d.target == 0 && d.off < 0 && d.depthTest == 1 && !squares(d)) { d.blend = true; d.blendFunc = 0; }
 }
 static void put(const Draw& d) { recipeSet(gRecipe[d.vsKey], gRecipe[d.fsKey]); gHudPutting = true; devDraw(d); gHudPutting = false; }
 static void place(Draw& d, float W, float x, float y, float sx, float sy) { d.target = 0; d.depthTest = 1; d.depthWrite = 0; d.clipped = false; const float w = W * sx / 960, h = 240 * sy / 544; d.view[3] = w; d.view[1] = 1 - x / 960 - w; d.view[2] = h; d.view[0] = 1 - y / 544 - h; }

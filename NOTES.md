@@ -37,3 +37,18 @@ The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What
   thread, which no measure in the log explained. Now what has been still for a while is only looked at in part (`lookSame`).
 - L and R together also measure the GPU (`measure` in `vita/gxm.cpp`): a picture is made again
   and again without each of its programs in turn, and what each one costs goes to the log.
+
+## Test 6
+- The menus, one from the other at once: the button that is on the glass is told that it was touched (byte 0x5F of the button,
+  which the lower screen has at +0x130 for the gear and +0x140 for the items), so the game still asks itself whether it may
+  open. What its layouts do as they come and go is made sixteen times faster (0x16834C: how far a film goes in a frame), and
+  the last picture stays until the new one is there. From the gear to the items it is 16 frames and was more than 30, of which the map was seen in 14.
+- Behind the line of text of the gear and the items the game draws the place as it was, and the line lets some of it through
+  (a flame was seen). With only that line on the screen, `hudChange` makes what is behind it black.
+- The list of shaders comes from walks through all the places on a PC: `WARP=course:first:last:entrance` asks the game for a
+  place as its own doors do (0x4EF418 with the course, the place and the entrance), and plays a little in each. The files
+  of the game have 415 different ways of making a colour (the commands for the combiners are in them as they are sent): `tools/materials.py`
+  adds those that the walks did not meet.
+- The engine is the same as in Super Mario 3D Land and Majora's Mask 3D; `src/game.h` has what differs.
+- ETC1 textures are only taken by GXM with `SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT`.
+- Of `shaders.txt`, the lines with a + are made while playing: they are from the files, and nobody has seen them asked for yet.

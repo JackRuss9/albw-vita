@@ -19,3 +19,4 @@ def make(w,h,title,size,out,k=3):
         x=(W-q.textlength(t,font=F))/2; q.text((x+size*k*.05,y+size*k*.05),t,font=F,fill=(20,12,30),stroke_width=int(size*k*.07),stroke_fill=(20,12,30)); q.text((x,y),t,font=F,fill=(255,236,180)); y+=size*k*1.2
     o.resize((w,h),Image.LANCZOS).quantize(255).save(os.path.join(D,out))
 make(840,500,'A Link\nBetween Worlds',74,'bg.png'); make(280,158,'A Link\nBetween Worlds',27,'startup.png'); make(128,128,'ALBW',36,'icon0.png')
+make(960,544,'A Link\nBetween Worlds',82,'pic0.png',2)

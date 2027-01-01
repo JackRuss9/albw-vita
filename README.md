@@ -1,6 +1,6 @@
 # A Link Between Worlds for the PS Vita
 
-A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 5.
+A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 6.
 
 **No game data is here.** The program and its files are read from your own copy.
 
@@ -11,20 +11,20 @@ A native port of the Nintendo 3DS game (American version) to the PS Vita. Work i
 ## Setting it up
 1. Install the VPK.
 2. Put your copy in `ux0:data/albw/`.
-3. Start it. The first start makes shaders and takes longer.
+3. Start it. The first start makes all the shaders, with a bar on the screen: it takes many minutes, once. START skips the wait, and the rest is made while you play (what needs a shader that is not there yet is not drawn until it is).
 
 ## Controls
 Circle is A, Cross B, Triangle X and Square Y. The lower screen is touched where it is shown. SELECT and the right stick to the sides change its size. D-pad right and Square open the settings, kept in `ux0:data/albw/settings.txt`.
 
 ### All on one screen
-In the settings, LOWER SCREEN: ALL ON ONE SCREEN. The picture is the upper screen, with the rupees at the bottom right and the items of the buttons at the top right.
+This is the default (LOWER SCREEN in the settings). The picture is the upper screen, with the rupees at the bottom right and the items of the buttons at the top right.
 - START: opens the map (the game stops meanwhile), and closes the map, the gear or the items.
 - L and R, with one of them open: map, gear, items, and round again.
 - SELECT: the game's pause menu.
 - Cross closes what is open too. The map and the menus can be touched.
 
 ### Captures
-L and R pressed together keep the picture in `ux0:data/albw/captures/`, and the game stops for some seconds while the GPU is measured for the log. The setting CAPTURE WITH L AND R can turn it off, or keep the last second of drawing too, for looking for errors. That file has data of the game: do not publish it.
+L and R pressed together keep the picture in `ux0:data/albw/captures/`, and the game stops for some seconds while the GPU is measured for the log. This is off until you turn on CAPTURE WITH L AND R in the settings. It can keep the last second of drawing too, for looking for errors. That file has data of the game: do not publish it.
 
 ## Logs
 `albw_log.txt`, `albw_out.txt` and `albw_new_shaders.txt` in `ux0:data/albw/`.

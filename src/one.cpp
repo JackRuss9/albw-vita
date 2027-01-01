@@ -1,5 +1,5 @@
 // All on one screen: what the buttons do then. START opens the map, and closes whatever is open; L and R go from the map to the
-// gear, to the items and round again. The game is asked as the player would (a touch, B, SELECT), and what is open is read from
+// gear, to the items and round again. The game is asked as the player would (the buttons on the glass, B), and what is open is read from
 // its memory: *(0x7142C8) is the scene, +0x80 its lower screen, whose +0x176 is what it shows (8: the place, 4: the items were
 // or are the menu, 1: both may be opened) and +0x9C how far it is (0 the place, 5 to 7 the items come, are there and go, 10 to 12
 // the gear). The first two are from ALBW-PC-Recomp's notes. The game does not stop for its map: here it does, with what its own
@@ -9,16 +9,19 @@
 volatile int gHudMode; bool gHudHold; extern u32 gPad; extern s16 gPadX, gPadY, gPadCX, gPadCY; extern bool gTouch; extern u16 gTouchX, gTouchY;
 static u8* object(u32 a) { return a > 0x1000000 && !(a & 3) ? (u8*)(uintptr_t)a : nullptr; }
 static volatile bool gStop; static bool gStopped; enum { NOTHING, MAP, GEAR, ITEMS, CLOSE };
+static volatile int gWant; // the button to be taken as touched
+void (*gTurn)(); // (the walk of main_pc.cpp)
 static void stop(u32* r) { // the lower screen's turn while it shows the place
-    u8* ui = object(r[0]); if (!ui) return; typedef void (*F1)(u32); typedef void (*F2)(u32, u32);
+    if (gTurn) gTurn(); u8* ui = object(r[0]); if (!ui) return; if (gWant && !gStopped) if (u8* b = object(*(u32*)(ui + gWant))) b[0x5F] = 1; /* (the game asks itself whether it may be) */ typedef void (*F1)(u32); typedef void (*F2)(u32, u32);
     if (gStop == gStopped) return; gStopped = gStop;
     if (gStopped) { ((F1)place(0x4EC738))(*(u32*)place(0x711F50)); ((F2)place(0x14AE1C))(*(u32*)place(0x712468), 1); *(u32*)(ui + 0x18) |= 0x40; ui[0x70] = 3; } else ((F1)place(0x43CFA8))(r[0]);
 }
-void oneHooks() { gHooks.push_back({0x2BEEA8, stop, true}); }
+static volatile bool gFast; static void film(u32* r) { if (gFast && !r[2]) ((float*)r)[-17] *= 16; } // (s1 of the program, how far a film of the layouts goes in a frame, is kept just before r; r2: it goes round and round)
+void oneHooks() { gHooks.push_back({0x2BEEA8, stop, true}); gHooks.push_back({0x16834C, film}); }
 void oneScreen(bool on, bool dim, u32 ms) { // each 60th of a second, with gPad as the player has it
     static int goal; static bool map, eat; static u32 last, end, since, pulse, chosen; static u8* wasUi; const u32 down = gPad & ~last, up = last & ~gPad; last = gPad;
     u8* scene = object(*(u32*)place(0x7142C8)); u8* ui = scene ? object(*(u32*)(scene + 0x80)) : nullptr; if (ui != wasUi) { wasUi = ui; map = gStopped = gStop = false; goal = NOTHING; }
-    if (!on || !ui) { gHudMode = HUD_OTHER; gHudHold = map = gStop = false; goal = NOTHING; return; }
+    if (!on || !ui) { gHudMode = HUD_OTHER; gFast = gHudHold = map = gStop = false; goal = NOTHING; return; }
     const u8 mode = ui[0x176], step = ui[0x9C]; const bool field = mode & 8, items = !field && mode & 4, message = scene[0x5B8] == 1; if (message && !gStopped) { map = false; if (field) goal = NOTHING; }
     auto go = [&](int g) { goal = g; end = ms + 2500; since = 0; };
     if (!message && !(field && dim && !map)) { // (while something is told START skips it, and goes on from the pause)
@@ -33,10 +36,12 @@ void oneScreen(bool on, bool dim, u32 ms) { // each 60th of a second, with gPad 
     static bool wasField; if (field != wasField) { wasField = field; since = 0; }
     if (goal) {
         if (ms > end || (goal == GEAR && !field && !items) || (goal == ITEMS && items) || (goal == CLOSE && field)) goal = NOTHING; else if (goal == MAP && field && step == 0) { goal = NOTHING; map = true; }
-        else if (field) { if (step == 0 && !gStopped) { if (!since || ms > since + 700) since = ms; const u32 t = ms - since; if (goal == ITEMS) { if (t % 100 < 50) gPad |= 4; } else if (t % 150 < 70) { gTouch = true; gTouchX = 80; gTouchY = 226; } } } // (it does not listen yet in the first moments)
+        else if (field) {} // (its button: see below)
         else if (step == 11 || step == 6) { if (!since || ms > since + 500) since = ms; if (ms - since < 60) gPad |= 2; }
         else since = 0;
     }
     if (!field) gStopped = false; // (the menu does it then)
-    gStop = map; gHudHold = field && goal; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
+    static int calm; const bool moves = goal || (!field && step != 11 && step != 6); if (moves) calm = 4; else if (field && calm > 3) calm = 2; else if (calm) calm--; // (what was drawn is seen a little later)
+    gWant = !field || step != 0 || ms % 100 >= 50 ? 0 : goal == GEAR ? 0x130 : goal == ITEMS ? 0x140 : 0;
+    gFast = moves; gStop = map; gHudHold = moves || calm; gHudMode = field ? map ? HUD_MAP : HUD_PLAY : HUD_MENU;
 }
