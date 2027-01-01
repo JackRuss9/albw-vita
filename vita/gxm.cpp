@@ -131,7 +131,9 @@ static u32* gClearData; static SceGxmTexture gClearTex, gBlackTex; void devClear
 
 static const SceGxmTextureFormat kNative[16] = {SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_FORMAT_U5U5U5U1_RGBA, SCE_GXM_TEXTURE_FORMAT_U5U6U5_RGB, SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_RGBA, SCE_GXM_TEXTURE_FORMAT_U8U8_RGGG, SCE_GXM_TEXTURE_FORMAT_U8U8U8U8_ABGR, SCE_GXM_TEXTURE_FORMAT_U8_1RRR, SCE_GXM_TEXTURE_FORMAT_U8_R000, SCE_GXM_TEXTURE_FORMAT_U8U8_RGGG, SCE_GXM_TEXTURE_FORMAT_U8_1RRR, SCE_GXM_TEXTURE_FORMAT_U8_R000, SCE_GXM_TEXTURE_FORMAT_ETC1_1BGR};
 void gpuInit() {
-    SceGxmInitializeParams i; memset(&i, 0, sizeof i); i.displayQueueMaxPendingCount = 2; i.displayQueueCallback = showCallback; i.displayQueueCallbackDataSize = sizeof(void*); i.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE; i.flags = SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT; /* (ETC1 is not taken without it) */ CHECK(sceGxmInitialize(&i));
+    SceGxmInitializeParams i; memset(&i, 0, sizeof i); i.displayQueueMaxPendingCount = 2; i.displayQueueCallback = showCallback; i.displayQueueCallbackDataSize = sizeof(void*); i.parameterBufferSize = SCE_GXM_DEFAULT_PARAMETER_BUFFER_SIZE; 
+    // (ETC1 is only taken with the extended formats, and those only with this way to begin, as vitaGL does it. If it does not work: without them)
+    i.flags = SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT; if (const int e = sceGxmVshInitialize(&i); e < 0) { say("gpu: no extended formats: %08x\n", e); i.flags = 0; CHECK(sceGxmInitialize(&i)); }
     SceGxmContextParams c; memset(&c, 0, sizeof c); c.hostMemSize = SCE_GXM_MINIMUM_CONTEXT_HOST_MEM_SIZE; c.hostMem = malloc(c.hostMemSize);
     c.vdmRingBufferMemSize = SCE_GXM_DEFAULT_VDM_RING_BUFFER_SIZE; c.vdmRingBufferMem = block("vdm", PLAIN, c.vdmRingBufferMemSize);
     c.vertexRingBufferMemSize = 6 << 20; c.vertexRingBufferMem = block("vertex ring", PLAIN, c.vertexRingBufferMemSize);

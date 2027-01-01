@@ -1,6 +1,6 @@
 # A Link Between Worlds for the PS Vita
 
-A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 6.
+A native port of the Nintendo 3DS game (American version) to the PS Vita. Work in progress: test 7.
 
 **No game data is here.** The program and its files are read from your own copy.
 

@@ -152,7 +152,7 @@ int main() {
     scePowerSetArmClockFrequency(444); scePowerSetBusClockFrequency(222); scePowerSetGpuClockFrequency(222); scePowerSetGpuXbarClockFrequency(166);
     sceIoMkdir("ux0:data", 0777); sceIoMkdir(DIR, 0777); for (const char* n : {"/albw_log.txt", "/albw_out.txt"}) sceIoRemove((std::string(DIR) + n).c_str());
     gLog = sceIoOpen(DIR "/albw_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777); freopen(DIR "/albw_out.txt", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
-    say("albw-vita, test 6\n\n");
+    say("albw-vita, test 7\n\n");
     static std::string rom = find(); if (rom.empty()) { say("No game: put your own copy (.3ds or .cci, decrypted) in " DIR "\n"); hostEnd(1); }
     say("game: %s\n", rom.c_str()); gSaves = DIR "/saves";
     if (!memoryInit()) { say("no memory\n"); hostEnd(2); }

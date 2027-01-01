@@ -52,3 +52,4 @@ The engine is that of the ports of Ocarina of Time 3D and Majora's Mask 3D. What
 - The engine is the same as in Super Mario 3D Land and Majora's Mask 3D; `src/game.h` has what differs.
 - ETC1 textures are only taken by GXM with `SCE_GXM_INITIALIZE_FLAG_EXTENDED_FORMAT`.
 - Of `shaders.txt`, the lines with a + are made while playing: they are from the files, and nobody has seen them asked for yet.
+- `sceGxmInitialize` refuses any flag: the extended formats need `sceGxmVshInitialize`. If that fails, the program begins without them and decodes ETC1.
